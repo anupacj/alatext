@@ -45,7 +45,8 @@ import { getDailyByeQuote } from "../lib/sleepyByeQuotes";
 import { renderFormattedContent } from "../lib/formatText";
 import { LottieSticker } from "../components/LottieSticker";
 import { supabase } from "../lib/supabase";
-import { uploadImageToR2, uploadChatImageToR2, uploadAudioToR2, uploadVideoToR2, uploadBlobToR2 } from "../lib/r2";
+import { uploadImageToR2, uploadChatImageToR2, uploadAudioToR2, uploadVideoToR2, uploadBlobToR2, getWebCompatibleImageUrl } from "../lib/r2";
+import { isHeicOrHeif, convertHeicToJpegWeb, compressImageWeb } from "../lib/webMediaProcessor";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { isFeatureEnabled, UserProfile } from "../lib/features";
@@ -142,7 +143,7 @@ interface Message {
   sender: string;
   sender_id: string;
   text: string;
-  type: "text" | "image" | "video" | "audio" | "sticker" | "alert" | "deleted" | "system";
+  type: "text" | "image" | "video" | "audio" | "sticker" | "alert" | "deleted" | "system" | "document" | "file";
   created_at: string;
   created_at_ts: number;
   time: string;
@@ -154,6 +155,8 @@ interface Message {
   custom_font?: string | null;
   status?: "sending" | "failed" | "sent";
   client_id?: string;
+  upload_progress?: number;
+  is_local_preview?: boolean;
 }
 
 function SendingDots() {
@@ -168,7 +171,7 @@ function SendingDots() {
 }
 
 export default function ChatScreen() {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const isDesktop = Platform.OS === 'web' && width >= 768;
   const { theme } = useTheme();
   const isAmoled = theme.id === "black";
@@ -1072,7 +1075,10 @@ export default function ChatScreen() {
   const fileInputRef = useRef<any>(null);
   const cameraInputRef = useRef<any>(null);
   const textInputRef = useRef<TextInput>(null);
-  const [photoPreview, setPhotoPreview] = useState<{ file?: File; uri?: string; base64?: string; mimeType?: string; previewUrl: string; caption: string } | null>(null);
+  const [photoPreview, setPhotoPreview] = useState<{ file?: File | Blob; uri?: string; base64?: string; mimeType?: string; previewUrl: string; caption: string } | null>(null);
+  const [photoCompressionMode, setPhotoCompressionMode] = useState<"fast" | "original">("fast");
+  const [pdfViewerUrl, setPdfViewerUrl] = useState<string | null>(null);
+  const [pdfViewerTitle, setPdfViewerTitle] = useState<string>("Document");
 
   useEffect(() => {
     if (replyingTo || editingMsgId) {
@@ -2747,7 +2753,12 @@ export default function ChatScreen() {
       };
 
       for (let i = 0; i < selectedFiles.length; i++) {
-        const file = selectedFiles[i];
+        let file = selectedFiles[i];
+        if (Platform.OS === "web" && isHeicOrHeif(file)) {
+          try {
+            file = (await convertHeicToJpegWeb(file)) as any;
+          } catch (e) {}
+        }
         const fileName = (file as any).name || "";
         const isVideo = file.type?.startsWith("video");
         const isDoc = file.type?.startsWith("application/") || file.type?.startsWith("text/") || !!fileName.match(/\.(pdf|doc|docx|xls|xlsx|txt|zip|csv)$/i);
@@ -2932,48 +2943,164 @@ export default function ChatScreen() {
     }
   }, [inputText]);
 
-  const handleWebFileChange = useCallback((e: any) => {
+  const handleWebFileChange = useCallback(async (e: any) => {
     const files = Array.from(e.target.files || []).slice(0, 10) as File[];
     if (files.length === 0) return;
-    handleUploadFiles(files);
     e.target.value = "";
-  }, [handleUploadFiles]);
 
-  const handleCameraCaptureChange = useCallback((e: any) => {
+    if (files.length === 1 && (files[0].type?.startsWith("image/") || isHeicOrHeif(files[0]))) {
+      const file = files[0];
+      if (isHeicOrHeif(file)) {
+        try {
+          const converted = await convertHeicToJpegWeb(file);
+          const previewUrl = URL.createObjectURL(converted);
+          setPhotoPreview({
+            file: converted,
+            previewUrl,
+            mimeType: "image/jpeg",
+            caption: inputText.trim() || "",
+          });
+          return;
+        } catch (err) {
+          console.warn("[chat] HEIC preview conversion fallback:", err);
+        }
+      }
+      const previewUrl = URL.createObjectURL(file);
+      setPhotoPreview({
+        file,
+        previewUrl,
+        mimeType: file.type || "image/jpeg",
+        caption: inputText.trim() || "",
+      });
+      return;
+    }
+
+    handleUploadFiles(files);
+  }, [handleUploadFiles, inputText]);
+
+  const handleCameraCaptureChange = useCallback(async (e: any) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = "";
+    if (isHeicOrHeif(file)) {
+      try {
+        const converted = await convertHeicToJpegWeb(file);
+        const previewUrl = URL.createObjectURL(converted);
+        setPhotoPreview({
+          file: converted,
+          previewUrl,
+          mimeType: "image/jpeg",
+          caption: inputText.trim() || "",
+        });
+        return;
+      } catch (err) {}
+    }
     const previewUrl = URL.createObjectURL(file);
     setPhotoPreview({
       file,
       previewUrl,
       caption: inputText.trim() || "",
     });
-    e.target.value = "";
   }, [inputText]);
 
   const handleSendCapturedPhoto = useCallback(async () => {
     if (!photoPreview || !id || !user) return;
     const { file, uri, base64, mimeType, caption, previewUrl } = photoPreview;
     setPhotoPreview(null);
-    try {
-      if (file && typeof URL !== "undefined" && URL.revokeObjectURL) {
-        URL.revokeObjectURL(previewUrl);
-      }
-    } catch (e) {}
 
-    setUploadingImage(true);
+    let finalUploadBlob: Blob | File | null = null;
+    let localPreviewUrl = previewUrl || uri || "";
+
+    if (Platform.OS === "web") {
+      if (photoCompressionMode === "fast" && (file || uri)) {
+        try {
+          const compResult = await compressImageWeb(file || (uri as string), 1280, 1280, 0.72);
+          finalUploadBlob = compResult.blob;
+          localPreviewUrl = compResult.previewUrl || localPreviewUrl;
+        } catch (err) {
+          console.warn("[chat] Compression failed, falling back to original:", err);
+          finalUploadBlob = (file as Blob) || null;
+        }
+      } else if (file && isHeicOrHeif(file)) {
+        try {
+          finalUploadBlob = await convertHeicToJpegWeb(file);
+        } catch (e) {
+          finalUploadBlob = file;
+        }
+      } else if (file) {
+        finalUploadBlob = file;
+      }
+    }
+
+    const tempImgId = `temp-img-${Date.now()}`;
+    const optimisticImgMsg: Message = {
+      id: tempImgId,
+      sender: user.user_metadata?.username || "Me",
+      sender_id: user.id,
+      text: localPreviewUrl,
+      type: "image",
+      created_at: new Date().toISOString(),
+      created_at_ts: Date.now(),
+      time: new Date().toLocaleTimeString(),
+      avatar: user.user_metadata?.avatar_url || "https://ui-avatars.com/api/?name=U",
+      isMe: true,
+      status: "sending",
+      client_id: tempImgId,
+      upload_progress: 1,
+      is_local_preview: true,
+      reply_to_id: replyingTo?.id || null,
+      reply_to_content: replyingTo?.text || null,
+      reply_to_sender: replyingTo?.sender || null,
+    };
+
+    let optimisticCapMsg: Message | null = null;
+    if (caption && caption.trim().length > 0) {
+      optimisticCapMsg = {
+        id: `temp-cap-${Date.now()}`,
+        sender: user.user_metadata?.username || "Me",
+        sender_id: user.id,
+        text: caption.trim(),
+        type: "text",
+        created_at: new Date().toISOString(),
+        created_at_ts: Date.now() + 1,
+        time: new Date().toLocaleTimeString(),
+        avatar: user.user_metadata?.avatar_url || "https://ui-avatars.com/api/?name=U",
+        isMe: true,
+        status: "sending",
+      };
+      if (inputText.trim() === caption.trim()) {
+        setInputText("");
+      }
+    }
+
+    setMessages((prev) => {
+      const additions = optimisticCapMsg ? [optimisticCapMsg, optimisticImgMsg] : [optimisticImgMsg];
+      return [...additions, ...prev];
+    });
+
     try {
-      const prefix = `chat-images/${id}-${Date.now()}-cam`;
+      const prefix = `chat-images/${id}-${Date.now()}`;
       let url: string;
-      if (file) {
-        url = await uploadBlobToR2(prefix, file);
+
+      const onProgress = (pct: number) => {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === tempImgId ? { ...m, upload_progress: pct } : m))
+        );
+      };
+
+      if (finalUploadBlob) {
+        url = await uploadBlobToR2(prefix, finalUploadBlob, onProgress);
+      } else if (file) {
+        url = await uploadBlobToR2(prefix, file, onProgress);
       } else if (base64) {
         url = await uploadImageToR2(prefix, base64, mimeType || "image/jpeg");
+        onProgress(100);
       } else if (uri) {
         const resp = await fetch(uri);
         const blob = await resp.blob();
-        url = await uploadBlobToR2(prefix, blob);
+        url = await uploadBlobToR2(prefix, blob, onProgress);
       } else {
+        setMessages((prev) => prev.filter((m) => m.id !== tempImgId));
         return;
       }
 
@@ -2986,7 +3113,7 @@ export default function ChatScreen() {
           reply_to_id: replyingTo?.id || null,
           reply_to_content: replyingTo?.text || null,
           reply_to_sender: replyingTo?.sender || null,
-        }
+        },
       ];
 
       if (caption && caption.trim().length > 0) {
@@ -2999,9 +3126,6 @@ export default function ChatScreen() {
           reply_to_content: replyingTo?.text || null,
           reply_to_sender: replyingTo?.sender || null,
         });
-        if (inputText.trim() === caption.trim()) {
-          setInputText("");
-        }
       }
 
       const { data: insertedMsgs, error: insertErr } = await supabase
@@ -3011,22 +3135,31 @@ export default function ChatScreen() {
 
       if (!insertErr && insertedMsgs && insertedMsgs.length > 0) {
         const formatted = insertedMsgs.map(formatMsg);
-        setMessages(prev => {
-          const existingIds = new Set(prev.map(m => m.id));
-          const additions = formatted.filter(m => !existingIds.has(m.id));
-          const next = [...additions, ...prev];
+        setMessages((prev) => {
+          let updated = prev.filter(
+            (m) => m.id !== tempImgId && (!optimisticCapMsg || m.id !== optimisticCapMsg.id)
+          );
+          const existingIds = new Set(updated.map((m) => m.id));
+          const additions = formatted.filter((m) => !existingIds.has(m.id));
+          const next = [...additions, ...updated];
           saveCachedMessages(id as string, next);
           return next;
         });
+      } else if (insertErr) {
+        console.error("Database insert failed:", insertErr);
+        setMessages((prev) =>
+          prev.map((m) => (m.id === tempImgId ? { ...m, status: "failed", upload_progress: undefined } : m))
+        );
       }
       setReplyingTo(null);
     } catch (e: any) {
-      console.error("Camera upload failed:", e);
+      console.error("Photo upload failed:", e);
+      setMessages((prev) =>
+        prev.map((m) => (m.id === tempImgId ? { ...m, status: "failed", upload_progress: undefined } : m))
+      );
       alert("Failed to send photo: " + (e.message || e));
-    } finally {
-      setUploadingImage(false);
     }
-  }, [photoPreview, id, user, replyingTo, formatMsg, inputText]);
+  }, [photoPreview, id, user, replyingTo, formatMsg, inputText, photoCompressionMode]);
 
   const handleRetakePhoto = useCallback(() => {
     if (photoPreview?.previewUrl && photoPreview?.file && typeof URL !== "undefined" && URL.revokeObjectURL) {
@@ -3423,6 +3556,7 @@ export default function ChatScreen() {
         setReplyingTo={setReplyingTo}
         setEditingMsgId={setEditingMsgId} setInputText={setInputText} deleteMessage={deleteMessage}
         handleApplyWallpaper={handleApplyWallpaper} setSettingsVisible={setSettingsVisible} setImageViewerUrl={setImageViewerUrl}
+        setPdfViewerUrl={setPdfViewerUrl} setPdfViewerTitle={setPdfViewerTitle}
         handlePinMessage={handlePinMessage}
         isHighlighted={highlightedMsgId === item.id}
         onScrollToMessage={scrollToAndHighlightMessage}
@@ -4987,6 +5121,83 @@ export default function ChatScreen() {
                 />
               </View>
 
+              {/* Quality Selection Pill (NO EMOJIS) */}
+              <View style={{ marginBottom: 12 }}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    backgroundColor: isAmoled ? "#141414" : (theme.id === "light" ? "#f1f3f5" : "#25272b"),
+                    borderRadius: 12,
+                    padding: 3,
+                    borderWidth: 1,
+                    borderColor: isAmoled ? "#242424" : (theme.id === "light" ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.08)"),
+                  }}
+                >
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={() => setPhotoCompressionMode("fast")}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 7,
+                      borderRadius: 9,
+                      backgroundColor: photoCompressionMode === "fast" ? (theme.accent || "#2563eb") : "transparent",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: photoCompressionMode === "fast" ? "#ffffff" : (theme.id === "light" ? "#4b5563" : "#949ba4"),
+                        fontSize: 12,
+                        fontWeight: "700",
+                        fontFamily: "Josefin Sans",
+                        letterSpacing: 0.3,
+                      }}
+                    >
+                      Fast (Compressed)
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={() => setPhotoCompressionMode("original")}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 7,
+                      borderRadius: 9,
+                      backgroundColor: photoCompressionMode === "original" ? (theme.accent || "#2563eb") : "transparent",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: photoCompressionMode === "original" ? "#ffffff" : (theme.id === "light" ? "#4b5563" : "#949ba4"),
+                        fontSize: 12,
+                        fontWeight: "700",
+                        fontFamily: "Josefin Sans",
+                        letterSpacing: 0.3,
+                      }}
+                    >
+                      HD Original
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+                <Text
+                  style={{
+                    fontSize: 11,
+                    color: theme.id === "light" ? "#6b7280" : "#80848e",
+                    fontFamily: "Josefin Sans",
+                    textAlign: "center",
+                    marginTop: 5,
+                  }}
+                >
+                  {photoCompressionMode === "fast"
+                    ? "Resizes locally to max 1280px for instant upload"
+                    : "Sends full resolution uncompressed file"}
+                </Text>
+              </View>
+
               {/* Caption Input */}
               <View
                 style={{
@@ -5011,7 +5222,7 @@ export default function ChatScreen() {
                   }}
                   value={photoPreview.caption}
                   onChangeText={(text) => setPhotoPreview((prev) => prev ? { ...prev, caption: text } : null)}
-                  placeholder="Add a caption... ✨"
+                  placeholder="Add a caption..."
                   placeholderTextColor="#72767d"
                 />
               </View>
@@ -5060,6 +5271,102 @@ export default function ChatScreen() {
               </View>
             </Pressable>
           </Pressable>
+        </Modal>
+      )}
+
+      {/* ========================================================= */}
+      {/* WEB PDF VIEWER MODAL */}
+      {/* ========================================================= */}
+      {pdfViewerUrl && (
+        <Modal visible={true} transparent animationType="fade" onRequestClose={() => setPdfViewerUrl(null)}>
+          <View
+            style={{
+              flex: 1,
+              backgroundColor: "rgba(0,0,0,0.85)",
+              justifyContent: "center",
+              alignItems: "center",
+              padding: 16,
+              zIndex: 3000,
+            }}
+          >
+            <View
+              style={{
+                width: Math.min(920, width - 24),
+                height: Math.min(820, height - 32),
+                backgroundColor: isAmoled ? "#000000" : (theme.id === "light" ? "#ffffff" : "#1e1f22"),
+                borderRadius: 20,
+                borderWidth: 1,
+                borderColor: isAmoled ? "#2a2a2a" : (theme.id === "light" ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.12)"),
+                overflow: "hidden",
+                display: "flex",
+                flexDirection: "column",
+                ...(Platform.OS === "web" ? { boxShadow: "0 24px 60px rgba(0,0,0,0.6)" } : {}),
+              } as any}
+            >
+              {/* Modal Header */}
+              <View
+                style={{
+                  height: 52,
+                  paddingHorizontal: 16,
+                  borderBottomWidth: 1,
+                  borderBottomColor: isAmoled ? "#222222" : (theme.id === "light" ? "#e5e7eb" : "rgba(255,255,255,0.08)"),
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  backgroundColor: isAmoled ? "#0a0a0a" : (theme.id === "light" ? "#f9fafb" : "#2b2d31"),
+                }}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1, marginRight: 12 }}>
+                  <View style={{ width: 28, height: 28, borderRadius: 6, backgroundColor: "#ef4444", justifyContent: "center", alignItems: "center" }}>
+                    <FileText size={16} color="#ffffff" />
+                  </View>
+                  <Text style={{ color: isAmoled ? "#ffffff" : (theme.id === "light" ? "#111827" : "#f2f3f5"), fontSize: 14, fontWeight: "700", fontFamily: "Josefin Sans" }} numberOfLines={1}>
+                    {pdfViewerTitle}
+                  </Text>
+                </View>
+
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  {Platform.OS === "web" && typeof window !== "undefined" && (
+                    <TouchableOpacity
+                      onPress={() => window.open(pdfViewerUrl, "_blank")}
+                      style={{
+                        paddingVertical: 6,
+                        paddingHorizontal: 10,
+                        borderRadius: 8,
+                        backgroundColor: "rgba(255,255,255,0.08)",
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 6,
+                      }}
+                    >
+                      <ExternalLink size={14} color="#949ba4" />
+                      <Text style={{ color: "#949ba4", fontSize: 12, fontWeight: "600", fontFamily: "Josefin Sans" }}>
+                        Open in New Tab
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity onPress={() => setPdfViewerUrl(null)} style={{ padding: 6, borderRadius: 8 }}>
+                    <X size={20} color="#949ba4" />
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {/* PDF Content Area */}
+              <View style={{ flex: 1, backgroundColor: "#525659" }}>
+                {Platform.OS === "web" ? (
+                  <iframe
+                    src={pdfViewerUrl}
+                    title={pdfViewerTitle}
+                    style={{ width: "100%", height: "100%", border: "none" } as any}
+                  />
+                ) : (
+                  <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
+                    <Text style={{ color: "#ffffff" }}>PDF Preview</Text>
+                  </View>
+                )}
+              </View>
+            </View>
+          </View>
         </Modal>
       )}
       {settingsVisible && user && (
@@ -5918,17 +6225,96 @@ const createStyles = (isAmoled: boolean, theme: any, isDesktop: boolean = false)
 };
 
 
+// --- Circular Buffer / Upload Progress Ring Component ---
+const CircularProgressRing = React.memo(({ percent }: { percent: number }) => {
+  const size = 52;
+  const strokeWidth = 3.5;
+  const radius = (size - strokeWidth * 2) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const cleanPct = Math.max(1, Math.min(100, Math.round(percent)));
+  const offset = circumference - (circumference * cleanPct) / 100;
+
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: "rgba(0, 0, 0, 0.68)",
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.16)",
+        justifyContent: "center",
+        alignItems: "center",
+        ...(Platform.OS === "web" ? { backdropFilter: "blur(6px)" } : {}),
+      } as any}
+    >
+      {Platform.OS === "web" ? (
+        <svg
+          width={size}
+          height={size}
+          viewBox={`0 0 ${size} ${size}`}
+          style={{ position: "absolute", top: 0, left: 0 } as any}
+        >
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={radius}
+            stroke="rgba(255, 255, 255, 0.22)"
+            strokeWidth={strokeWidth}
+            fill="none"
+          />
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={radius}
+            stroke="#3b82f6"
+            strokeWidth={strokeWidth}
+            fill="none"
+            strokeDasharray={circumference}
+            strokeDashoffset={offset}
+            strokeLinecap="round"
+            transform={`rotate(-90 ${size / 2} ${size / 2})`}
+            style={{ transition: "stroke-dashoffset 0.18s ease" } as any}
+          />
+        </svg>
+      ) : (
+        <ActivityIndicator size="small" color="#3b82f6" />
+      )}
+      <Text
+        style={{
+          color: "#ffffff",
+          fontSize: 11,
+          fontWeight: "700",
+          fontFamily: "Josefin Sans",
+          zIndex: 2,
+        }}
+      >
+        {cleanPct}%
+      </Text>
+    </View>
+  );
+});
+
 // --- Dynamic Image Sizing & WhatsApp-Style Clumped Media Grid Components ---
-const DynamicImage = React.memo(({ uri, onPress, style }: { uri: string; onPress: () => void; style?: any }) => {
+const DynamicImage = React.memo(({ uri, onPress, style, item }: { uri: string; onPress: () => void; style?: any; item?: Message }) => {
   const [aspectRatio, setAspectRatio] = useState<number>(1.2);
   const [hasError, setHasError] = useState<boolean>(false);
+  const [isLoaded, setIsLoaded] = useState<boolean>(false);
+  const [downloadPct, setDownloadPct] = useState<number>(20);
+
+  const webSafeUri = useMemo(() => {
+    return Platform.OS === "web" ? getWebCompatibleImageUrl(uri) : uri;
+  }, [uri]);
+
+  const isUploading = item?.status === "sending" || (typeof item?.upload_progress === "number" && item.upload_progress < 100);
+  const uploadPct = typeof item?.upload_progress === "number" ? Math.max(1, Math.min(100, Math.round(item.upload_progress))) : 1;
 
   useEffect(() => {
-    if (!uri || typeof uri !== "string") return;
+    if (!webSafeUri || typeof webSafeUri !== "string") return;
     setHasError(false);
     try {
       Image.getSize(
-        uri,
+        webSafeUri,
         (w, h) => {
           if (w && h) {
             const ratio = w / h;
@@ -5936,13 +6322,25 @@ const DynamicImage = React.memo(({ uri, onPress, style }: { uri: string; onPress
           }
         },
         (err) => {
-          console.warn("[DynamicImage] Failed to get image size for:", uri, err);
+          console.warn("[DynamicImage] Failed to get image size for:", webSafeUri, err);
         }
       );
     } catch (e) {}
-  }, [uri]);
+  }, [webSafeUri]);
 
-  if (!uri || typeof uri !== "string") return null;
+  useEffect(() => {
+    if (isUploading || isLoaded) return;
+    const t1 = setTimeout(() => setDownloadPct(50), 200);
+    const t2 = setTimeout(() => setDownloadPct(80), 500);
+    const t3 = setTimeout(() => setDownloadPct(95), 1100);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+    };
+  }, [isUploading, isLoaded]);
+
+  if (!webSafeUri || typeof webSafeUri !== "string") return null;
 
   const maxW = 274;
   const computedW = Math.min(maxW, Math.max(160, 220 * (aspectRatio >= 1 ? Math.min(1.35, aspectRatio) : 1)));
@@ -5978,24 +6376,73 @@ const DynamicImage = React.memo(({ uri, onPress, style }: { uri: string; onPress
     );
   }
 
+  const showLoadingOverlay = isUploading || (!isLoaded && !item?.isMe);
+  const currentPct = isUploading ? uploadPct : (isLoaded ? 100 : downloadPct);
+
   return (
-    <TouchableOpacity onPress={onPress} activeOpacity={0.9}>
+    <TouchableOpacity
+      onPress={onPress}
+      activeOpacity={0.9}
+      style={[
+        {
+          width: computedW,
+          height: computedH,
+          borderRadius: 12,
+          overflow: "hidden",
+          position: "relative",
+          backgroundColor: "rgba(0, 0, 0, 0.2)",
+        },
+        style,
+      ]}
+    >
       <Image
-        source={{ uri }}
+        source={{ uri: webSafeUri }}
+        onLoad={() => {
+          setIsLoaded(true);
+          setDownloadPct(100);
+        }}
         onError={(e) => {
-          console.warn("[DynamicImage] Image loading error:", uri, e.nativeEvent);
+          console.warn("[DynamicImage] Image loading error:", webSafeUri, e.nativeEvent);
           setHasError(true);
         }}
         style={[
           {
-            width: computedW,
-            height: computedH,
+            width: "100%",
+            height: "100%",
             borderRadius: 12,
             resizeMode: "cover",
           },
-          style,
+          showLoadingOverlay && Platform.OS === "web"
+            ? ({
+                filter: "blur(14px)",
+                transform: "scale(1.08)",
+                transition: "filter 0.35s ease, transform 0.35s ease",
+              } as any)
+            : ({
+                filter: "blur(0px)",
+                transform: "scale(1)",
+                transition: "filter 0.35s ease, transform 0.35s ease",
+              } as any),
         ]}
       />
+
+      {showLoadingOverlay && (
+        <View
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            justifyContent: "center",
+            alignItems: "center",
+            backgroundColor: "rgba(0, 0, 0, 0.18)",
+            zIndex: 10,
+          }}
+        >
+          <CircularProgressRing percent={currentPct} />
+        </View>
+      )}
     </TouchableOpacity>
   );
 });
@@ -6005,7 +6452,7 @@ const MediaAlbumGrid = React.memo(({ items, setImageViewerUrl }: { items: any[];
   const allUrls = React.useMemo(() => items.map((it: any) => it.text), [items]);
 
   if (total === 1) {
-    return <DynamicImage uri={items[0].text} onPress={() => setImageViewerUrl(items[0].text, allUrls, 0)} />;
+    return <DynamicImage uri={items[0].text} onPress={() => setImageViewerUrl(items[0].text, allUrls, 0)} item={items[0]} />;
   }
 
   if (total === 2) {
@@ -6013,7 +6460,7 @@ const MediaAlbumGrid = React.memo(({ items, setImageViewerUrl }: { items: any[];
       <View style={{ flexDirection: "row", gap: 2, borderRadius: 12, overflow: "hidden", maxWidth: 274 }}>
         {items.map((item, idx) => (
           <TouchableOpacity key={item.id} onPress={() => setImageViewerUrl(item.text, allUrls, idx)} style={{ width: 136, height: 180 }} activeOpacity={0.85}>
-            <Image source={{ uri: item.text }} style={{ width: "100%", height: "100%", resizeMode: "cover" }} />
+            <Image source={{ uri: Platform.OS === "web" ? getWebCompatibleImageUrl(item.text) : item.text }} style={{ width: "100%", height: "100%", resizeMode: "cover" }} />
           </TouchableOpacity>
         ))}
       </View>
@@ -6200,7 +6647,7 @@ const SnappyCheckmark = React.memo(({ isRead, isAmoled, theme, styles }: any) =>
 });
 
 // --- MessageRow Component for Animations & Gradients ---
-const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, isGroup, isDesktop, setReplyingTo, setEditingMsgId, setInputText, deleteMessage, handleApplyWallpaper, setSettingsVisible, setImageViewerUrl, handlePinMessage, isAmoled, styles, theme, isHighlighted, onScrollToMessage, chatAvatars }: any) => {
+const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, isGroup, isDesktop, setReplyingTo, setEditingMsgId, setInputText, deleteMessage, handleApplyWallpaper, setSettingsVisible, setImageViewerUrl, setPdfViewerUrl, setPdfViewerTitle, handlePinMessage, isAmoled, styles, theme, isHighlighted, onScrollToMessage, chatAvatars }: any) => {
   if (item.type === "wallpaper_deck" || item.type === "chat_avatar") return null;
 
   // Live entrance: only newly sending messages or fresh received messages animate (avoids second bounce on status update/ID swap)
@@ -6566,7 +7013,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
     }
     if (item.type === "image") {
       const imgOpacity = (chatSettings?.screen_dim > 0) ? Math.max(0.7, 1 - (chatSettings.screen_dim * 0.3)) : 1;
-      return <DynamicImage uri={item.text} onPress={() => setImageViewerUrl(item.text)} style={{ opacity: imgOpacity }} />;
+      return <DynamicImage uri={item.text} onPress={() => setImageViewerUrl(item.text)} style={{ opacity: imgOpacity }} item={item} />;
     }
     if (item.type === "audio") {
       return <AudioPlayerBubble audioUrl={item.text} isMe={item.isMe} />;
@@ -6577,14 +7024,23 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
     if (item.type === "document" || item.type === "file") {
       const rawUrl = typeof item.text === "string" ? item.text : "";
       const fileName = rawUrl.split("/").pop()?.split("?")[0] || "Document";
-      const isPdf = fileName.toLowerCase().endsWith(".pdf");
+      const isPdf = fileName.toLowerCase().endsWith(".pdf") || rawUrl.toLowerCase().includes(".pdf");
+      const cleanFileName = decodeURIComponent(fileName);
+
+      const handlePressDoc = () => {
+        if (Platform.OS === "web") {
+          if (isPdf) {
+            setPdfViewerUrl(rawUrl);
+            setPdfViewerTitle(cleanFileName);
+          } else if (typeof window !== "undefined") {
+            window.open(rawUrl, "_blank");
+          }
+        }
+      };
+
       return (
         <TouchableOpacity
-          onPress={() => {
-            if (Platform.OS === "web" && typeof window !== "undefined") {
-              window.open(rawUrl, "_blank");
-            }
-          }}
+          onPress={handlePressDoc}
           style={{
             flexDirection: "row",
             alignItems: "center",
@@ -6593,21 +7049,26 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
             backgroundColor: isAmoled ? "rgba(255,255,255,0.08)" : (item.isMe ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.14)"),
             gap: 10,
             minWidth: 190,
-            maxWidth: 280,
+            maxWidth: 290,
           }}
           activeOpacity={0.8}
         >
-          <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: isPdf ? "#ef4444" : "#0d5c66", justifyContent: "center", alignItems: "center" }}>
-            <FileText size={20} color="#ffffff" />
+          <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: isPdf ? "#ef4444" : "#0d5c66", justifyContent: "center", alignItems: "center" }}>
+            <FileText size={22} color="#ffffff" />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={{ color: "#ffffff", fontSize: 13, fontWeight: "700" }} numberOfLines={1}>
-              {decodeURIComponent(fileName)}
+            <Text style={{ color: "#ffffff", fontSize: 13, fontWeight: "700", fontFamily: "Josefin Sans" }} numberOfLines={1}>
+              {cleanFileName}
             </Text>
-            <Text style={{ color: "rgba(255,255,255,0.7)", fontSize: 11, marginTop: 2 }}>
-              {isPdf ? "PDF Document" : "Document"} • Tap to view
+            <Text style={{ color: "rgba(255,255,255,0.72)", fontSize: 11, fontFamily: "Josefin Sans", marginTop: 2 }}>
+              {isPdf ? "PDF Document • Tap to preview" : "Document • Tap to download"}
             </Text>
           </View>
+          {isPdf && (
+            <View style={{ padding: 4 }}>
+              <ExternalLink size={15} color="rgba(255,255,255,0.7)" />
+            </View>
+          )}
         </TouchableOpacity>
       );
     }

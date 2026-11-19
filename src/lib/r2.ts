@@ -39,6 +39,15 @@ export const uploadChatImageToR2 = async (chatId: string, base64Data: string, mi
   return uploadImageToR2(`chat-images/${chatId}-${Date.now()}`, base64Data, mimeType);
 };
 
+export const getWebCompatibleImageUrl = (url: string): string => {
+  if (!url || typeof url !== "string") return "";
+  if (url.startsWith("blob:") || url.startsWith("data:") || url.startsWith("file://")) return url;
+  if (url.toLowerCase().endsWith(".heic") || url.toLowerCase().endsWith(".heif") || url.toLowerCase().includes(".heic?") || url.toLowerCase().includes(".heif?")) {
+    return `https://wsrv.nl/?url=${encodeURIComponent(url)}&output=webp`;
+  }
+  return url;
+};
+
 export const getThumbnailUrl = (url: string, width = 250, height = 250, quality = 75): string => {
   if (!url || typeof url !== "string") return "";
   if (
@@ -150,8 +159,13 @@ export const uploadBlobToR2 = async (
   onProgress?: (percent: number) => void
 ): Promise<string> => {
   if (!R2_ACCESS_KEY_ID || !R2_ENDPOINT) throw new Error("R2 credentials missing");
-  const fileExt = (blob.type || "").split("/")[1] || "webp";
-  const fileName = `${pathPrefix}.${fileExt}`;
+  let fileExt = (blob.type || "").split("/")[1] || "webp";
+  if (fileExt.includes("pdf")) fileExt = "pdf";
+  if (fileExt.includes("quicktime") || fileExt.includes("mov")) fileExt = "mov";
+  if (fileExt.includes("heic")) fileExt = "heic";
+  if (fileExt.includes("heif")) fileExt = "heif";
+  const hasExt = /\.[a-zA-Z0-9]{2,5}$/.test(pathPrefix);
+  const fileName = hasExt ? pathPrefix : `${pathPrefix}.${fileExt}`;
   const bucketName = process.env.EXPO_PUBLIC_R2_BUCKET_NAME || "alatext";
   const uploadUrl = getCleanUploadUrl(bucketName, fileName);
 
