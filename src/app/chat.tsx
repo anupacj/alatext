@@ -34,6 +34,7 @@ import {
   prewarmChatCache,
   saveCachedMessages,
   addMessageToLocalCache,
+  syncPendingPushMessagesFromIDB,
 } from "../lib/chatCache";
 import { AppleIntelligenceGlow } from "../components/AppleIntelligenceGlow";
 import { FloatingHearts } from "../components/FloatingHearts";
@@ -1743,10 +1744,20 @@ export default function ChatScreen() {
       })
       .subscribe();
 
+    let isMounted = true;
     const fetchMsgs = async () => {
       try {
+        if (Platform.OS === "web") {
+          const syncedCount = await syncPendingPushMessagesFromIDB(user?.id);
+          if (syncedCount > 0 && isMounted) {
+            const updatedLocal = getInitialCachedMessages(id as string);
+            if (updatedLocal.length > 0) {
+              setMessages(prev => prev.length <= updatedLocal.length ? updatedLocal : prev);
+            }
+          }
+        }
         const cachedMsgs = await prewarmChatCache(id as string);
-        if (cachedMsgs && cachedMsgs.length > 0) {
+        if (cachedMsgs && cachedMsgs.length > 0 && isMounted) {
           setMessages(prev => prev.length === 0 ? cachedMsgs : prev);
         }
       } catch (e) {}
@@ -1755,7 +1766,7 @@ export default function ChatScreen() {
         .select("id, content, type, created_at, sender_id, reply_to_id, reply_to_content, reply_to_sender, custom_font, profiles(username, avatar_url)")
         .eq("chat_id", id).order("created_at", { ascending: false }).limit(PAGE_SIZE);
       
-      if (!error && data) { 
+      if (!error && data && isMounted) { 
         const now = Date.now();
         const handledStr = await AsyncStorage.getItem("@handled_alerts_set").catch(() => null);
         const handledSet = new Set(handledStr ? JSON.parse(handledStr) : []);
@@ -1921,7 +1932,11 @@ export default function ChatScreen() {
           }
           setMessages(prev => prev.filter(m => m.id !== payload.old.id));
         }
-      }).subscribe();
+      }).subscribe((status) => {
+        if (status === "SUBSCRIBED" && isMounted) {
+          fetchMsgs();
+        }
+      });
 
     const pChannel = supabase.channel(`participants_${sessionToken}`)
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "chat_participants", filter: `chat_id=eq.${id}` }, (payload: any) => {
@@ -1971,7 +1986,11 @@ export default function ChatScreen() {
             return updated;
           });
         }
-      }).subscribe();
+      }).subscribe((status) => {
+        if (status === "SUBSCRIBED" && isMounted) {
+          fetchMsgs();
+        }
+      });
 
     const profChannel = supabase.channel(`profiles_${sessionToken}`)
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "profiles" }, (payload) => {
@@ -1982,14 +2001,22 @@ export default function ChatScreen() {
           if (prev && payload.new.id === prev.id) return { ...prev, updated_at: payload.new.updated_at };
           return prev;
         });
-      }).subscribe();
+      }).subscribe((status) => {
+        if (status === "SUBSCRIBED" && isMounted) {
+          fetchMsgs();
+        }
+      });
 
     const settingsChannel = supabase.channel(`app_settings_${sessionToken}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "app_settings" }, (payload: any) => {
         if (payload.new && payload.new.key === "public_features" && Array.isArray(payload.new.value)) {
           setPublicFeatures(payload.new.value);
         }
-      }).subscribe();
+      }).subscribe((status) => {
+        if (status === "SUBSCRIBED" && isMounted) {
+          fetchMsgs();
+        }
+      });
 
     const broadcastTopic = `chat_broadcast_${id}`;
     const existingBChannel = supabase.getChannels().find(c => c.topic === `realtime:${broadcastTopic}` || c.topic === broadcastTopic);
@@ -2196,9 +2223,55 @@ export default function ChatScreen() {
     const chatChannel = supabase.channel(`chats_${sessionToken}`)
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "chats", filter: `id=eq.${id}` }, (payload) => {
         setGroupChatData((prev: any) => ({ ...prev, ...payload.new }));
-      }).subscribe();
+      }).subscribe((status) => {
+        if (status === "SUBSCRIBED" && isMounted) {
+          fetchMsgs();
+        }
+      });
+
+    const handleWakeSync = () => {
+      if (!isMounted) return;
+      fetchMsgs();
+    };
+
+    const wakeAppStateSub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") handleWakeSync();
+    });
+
+    const handleVisibility = () => {
+      if (typeof document !== "undefined" && !document.hidden) handleWakeSync();
+    };
+
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === "ALATEXT_PUSH_RECEIVED" && event.data?.message?.chat_id === id) {
+        handleWakeSync();
+      }
+    };
+
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      window.addEventListener("focus", handleWakeSync);
+      window.addEventListener("online", handleWakeSync);
+      if (typeof document !== "undefined") {
+        document.addEventListener("visibilitychange", handleVisibility);
+      }
+      if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+        navigator.serviceWorker.addEventListener("message", handleSwMessage);
+      }
+    }
 
     return () => {
+      isMounted = false;
+      wakeAppStateSub.remove();
+      if (Platform.OS === "web" && typeof window !== "undefined") {
+        window.removeEventListener("focus", handleWakeSync);
+        window.removeEventListener("online", handleWakeSync);
+        if (typeof document !== "undefined") {
+          document.removeEventListener("visibilitychange", handleVisibility);
+        }
+        if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+          navigator.serviceWorker.removeEventListener("message", handleSwMessage);
+        }
+      }
       if (typingDebounceTimeoutRef.current) clearTimeout(typingDebounceTimeoutRef.current);
       if (typingIdleTimeoutRef.current) clearTimeout(typingIdleTimeoutRef.current);
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);

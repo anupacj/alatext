@@ -164,11 +164,16 @@ export function updateChatInCachedList(userId: string, chatId: string, lastMsgTe
 
   if (index >= 0) {
     const existing = list[index];
+    const ts = timestamp || Date.now();
+    const timeStr = new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const nextUnread = bumpUnread ? ((existing.unread ?? existing.unreadCount ?? 0) + 1) : (existing.unread ?? existing.unreadCount ?? 0);
     const updatedChat = {
       ...existing,
       lastMessage: lastMsgText || existing.lastMessage,
-      timestamp: timestamp || Date.now(),
-      unreadCount: bumpUnread ? (existing.unreadCount || 0) + 1 : existing.unreadCount,
+      time: timeStr,
+      timestamp: ts,
+      unread: nextUnread,
+      unreadCount: nextUnread,
     };
     // Move to top
     updatedList = [updatedChat, ...list.slice(0, index), ...list.slice(index + 1)];
@@ -178,4 +183,90 @@ export function updateChatInCachedList(userId: string, chatId: string, lastMsgTe
 
   saveCachedChats(userId, updatedList);
   return updatedList;
+}
+
+/**
+ * Reads any background push messages persisted by the Service Worker in IndexedDB,
+ * merges them into local message/chat caches for offline availability, and clears IDB.
+ */
+export async function syncPendingPushMessagesFromIDB(userId?: string): Promise<number> {
+  if (Platform.OS !== "web" || typeof window === "undefined" || typeof indexedDB === "undefined") {
+    return 0;
+  }
+
+  try {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open("alatext_bg_db", 1);
+      req.onupgradeneeded = (event: any) => {
+        const database = event.target.result as IDBDatabase;
+        if (!database.objectStoreNames.contains("pending_push_messages")) {
+          database.createObjectStore("pending_push_messages", { keyPath: "id" });
+        }
+      };
+      req.onsuccess = (event: any) => resolve(event.target.result);
+      req.onerror = (event: any) => reject(event.target.error);
+    });
+
+    const records = await new Promise<any[]>((resolve, reject) => {
+      const tx = db.transaction("pending_push_messages", "readonly");
+      const store = tx.objectStore("pending_push_messages");
+      const getAllReq = store.getAll();
+      getAllReq.onsuccess = () => resolve(getAllReq.result || []);
+      getAllReq.onerror = () => reject(getAllReq.error);
+    });
+
+    if (records.length === 0) {
+      db.close();
+      return 0;
+    }
+
+    records.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+
+    for (const rec of records) {
+      if (!rec || !rec.chat_id) continue;
+      const ts = rec.timestamp || (rec.created_at ? new Date(rec.created_at).getTime() : Date.now());
+      const msgObj = {
+        id: rec.id,
+        sender: rec.sender_name || "Partner",
+        sender_id: rec.sender_id || "",
+        text: rec.content || "",
+        content: rec.content || "",
+        type: rec.type || "text",
+        created_at: rec.created_at || new Date(ts).toISOString(),
+        created_at_ts: ts,
+        time: new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        avatar: null,
+        isMe: userId ? rec.sender_id === userId : false,
+      };
+      addMessageToLocalCache(rec.chat_id, msgObj);
+
+      if (userId) {
+        const preview =
+          rec.type === "image"
+            ? "📷 Photo"
+            : rec.type === "video"
+            ? "🎥 Video"
+            : rec.type === "audio" || rec.type === "voice"
+            ? "🎤 Voice message"
+            : rec.type === "sticker"
+            ? "🎭 Sticker"
+            : rec.content || "New message";
+        updateChatInCachedList(userId, rec.chat_id, preview, ts, !msgObj.isMe);
+      }
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("pending_push_messages", "readwrite");
+      const store = tx.objectStore("pending_push_messages");
+      store.clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+
+    db.close();
+    return records.length;
+  } catch (e) {
+    console.warn("syncPendingPushMessagesFromIDB error:", e);
+    return 0;
+  }
 }

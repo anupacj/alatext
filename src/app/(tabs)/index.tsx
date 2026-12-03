@@ -25,7 +25,10 @@ import {
   saveCachedChats,
   updateChatInCachedList,
   addMessageToLocalCache,
+  syncPendingPushMessagesFromIDB,
 } from "../../lib/chatCache";
+import { playNotificationChime } from "../../utils/soundManager";
+import { tabTitleManager } from "../../utils/tabTitleManager";
 
 import ChatSidebar from "../../components/ChatSidebar";
 import DesktopLandingPlaceholder from "../../components/DesktopLandingPlaceholder";
@@ -320,6 +323,13 @@ export default function Home() {
   }, [user]);
 
   useEffect(() => {
+    if (user?.id) {
+      syncPendingPushMessagesFromIDB(user.id).then((count) => {
+        if (count > 0) {
+          setChats(getInitialCachedChats(user.id));
+        }
+      });
+    }
     fetchChats();
     if (user) {
       import("../../lib/push").then((m) => m.registerPushNotifications(user.id));
@@ -329,6 +339,7 @@ export default function Home() {
   // Real-time incoming message background listener for all user's chats
   useEffect(() => {
     if (!user) return;
+    let isSubscribed = true;
     const channel = supabase
       .channel(`global_inbox_${user.id}`)
       .on(
@@ -337,13 +348,14 @@ export default function Home() {
         (payload: any) => {
           const newMsg = payload.new;
           if (!newMsg) return;
+          if (newMsg.type === "wallpaper_deck" || newMsg.type === "chat_avatar" || newMsg.type === "alert") return;
           const isFromMe = newMsg.sender_id === user.id;
           const textPreview =
             newMsg.type === "image"
               ? "📷 Photo"
               : newMsg.type === "video"
               ? "🎥 Video"
-              : newMsg.type === "voice"
+              : (newMsg.type === "audio" || newMsg.type === "voice")
               ? "🎤 Voice message"
               : newMsg.type === "sticker"
               ? "🎭 Sticker"
@@ -366,28 +378,88 @@ export default function Home() {
             content: newMsg.content,
             type: newMsg.type || "text",
             sender: isFromMe ? "You" : "Partner",
+            sender_id: newMsg.sender_id,
             isMe: isFromMe,
+            created_at: newMsg.created_at,
+            created_at_ts: new Date(newMsg.created_at).getTime(),
             time: new Date(newMsg.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
             timestamp: new Date(newMsg.created_at).getTime(),
           });
+
+          if (!isFromMe) {
+            playNotificationChime();
+            tabTitleManager.incrementUnread();
+          }
         }
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED" && isSubscribed) {
+          fetchChats();
+        }
+      });
 
     return () => {
+      isSubscribed = false;
       channel.unsubscribe();
     };
-  }, [user]);
+  }, [user, fetchChats]);
 
-  // Sync deltas silently when app resumes from background
+  // Listen to Service Worker background push messages & notification clicks
   useEffect(() => {
+    if (Platform.OS !== "web" || typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      const data = event.data;
+      if (!data) return;
+      if (data.type === "ALATEXT_PUSH_RECEIVED" && user?.id) {
+        syncPendingPushMessagesFromIDB(user.id).then((count) => {
+          if (count > 0) {
+            setChats(getInitialCachedChats(user.id));
+          }
+        });
+      } else if (data.type === "ALATEXT_OPEN_CHAT" && data.chat_id) {
+        router.push({ pathname: "/chat", params: { id: data.chat_id } });
+      }
+    };
+    navigator.serviceWorker.addEventListener("message", handleSwMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", handleSwMessage);
+  }, [user?.id, router]);
+
+  // Sync deltas silently when app/site resumes from background or comes back online
+  useEffect(() => {
+    const syncOnResume = () => {
+      if (user?.id) {
+        syncPendingPushMessagesFromIDB(user.id).then((count) => {
+          if (count > 0) {
+            setChats(getInitialCachedChats(user.id));
+          }
+        });
+      }
+      fetchChats();
+    };
+
     const sub = AppState.addEventListener("change", (nextState) => {
       if (nextState === "active") {
-        fetchChats();
+        syncOnResume();
       }
     });
+
+    if (Platform.OS === "web" && typeof window !== "undefined" && typeof document !== "undefined") {
+      const handleVisibility = () => {
+        if (!document.hidden) syncOnResume();
+      };
+      window.addEventListener("focus", syncOnResume);
+      window.addEventListener("online", syncOnResume);
+      document.addEventListener("visibilitychange", handleVisibility);
+      return () => {
+        sub.remove();
+        window.removeEventListener("focus", syncOnResume);
+        window.removeEventListener("online", syncOnResume);
+        document.removeEventListener("visibilitychange", handleVisibility);
+      };
+    }
+
     return () => sub.remove();
-  }, [fetchChats]);
+  }, [fetchChats, user?.id]);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);

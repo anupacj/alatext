@@ -29,6 +29,9 @@ export async function registerPushNotifications(userId: string) {
     }
 
     const registration = await navigator.serviceWorker.register('/sw.js');
+    try {
+      await registration.update();
+    } catch {}
     await navigator.serviceWorker.ready;
 
     let subscription = await registration.pushManager.getSubscription();
@@ -44,14 +47,19 @@ export async function registerPushNotifications(userId: string) {
     // Save to Supabase
     if (subscription) {
       const subJson = subscription.toJSON();
-      await supabase.from('push_subscriptions').upsert({
+      const { error } = await supabase.from('push_subscriptions').upsert({
         user_id: userId,
         endpoint: subJson.endpoint,
         auth_key: subJson.keys?.auth,
         p256dh_key: subJson.keys?.p256dh,
         updated_at: new Date().toISOString(),
       }, { onConflict: 'endpoint' });
-      console.log('Push subscription saved.');
+
+      if (error) {
+        console.error('Failed to save push subscription to Supabase:', error);
+      } else {
+        console.log('Push subscription saved.');
+      }
     }
   } catch (error) {
     console.error('Error registering push notifications:', error);

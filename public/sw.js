@@ -1,3 +1,44 @@
+const BG_DB_NAME = 'alatext_bg_db';
+const BG_STORE_NAME = 'pending_push_messages';
+
+function openBgDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const req = indexedDB.open(BG_DB_NAME, 1);
+    req.onupgradeneeded = function(event) {
+      const db = event.target.result;
+      if (!db.objectStoreNames.contains(BG_STORE_NAME)) {
+        db.createObjectStore(BG_STORE_NAME, { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = function(event) {
+      resolve(event.target.result);
+    };
+    req.onerror = function(event) {
+      reject(event.target.error);
+    };
+  });
+}
+
+async function savePushMessageToIDB(msgRecord) {
+  try {
+    const db = await openBgDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(BG_STORE_NAME, 'readwrite');
+      const store = tx.objectStore(BG_STORE_NAME);
+      store.put(msgRecord);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch (e) {
+    console.warn('SW savePushMessageToIDB error:', e);
+  }
+}
+
 self.addEventListener('install', function(event) {
   self.skipWaiting();
 });
@@ -26,11 +67,44 @@ self.addEventListener('push', function(event) {
   event.waitUntil(
     (async function() {
       try {
-        const data = event.data.json();
+        let data = {};
+        try {
+          data = event.data.json();
+        } catch (jsonErr) {
+          const rawText = event.data.text();
+          data = { title: 'AlaText', body: rawText || 'New message' };
+        }
+
         const chatId = data.chat_id || data.data?.chat_id || 'default';
         const senderName = data.sender_name || data.title || 'AlaText';
-        const newMsgText = data.body || '';
+        const senderId = data.sender_id || data.data?.sender_id || '';
+        const newMsgText = data.body || 'New message';
+        const msgType = data.msg_type || data.type || data.data?.type || 'text';
+        const createdAt = data.created_at || data.data?.created_at || new Date().toISOString();
+        const messageId = data.message_id || data.id || data.data?.message_id || `push_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         const tag = `chat_${chatId}`;
+
+        // Persist incoming message locally in IndexedDB immediately so it is available offline
+        const msgRecord = {
+          id: messageId,
+          chat_id: chatId,
+          sender_id: senderId,
+          sender_name: senderName,
+          content: newMsgText,
+          type: msgType,
+          created_at: createdAt,
+          timestamp: new Date(createdAt).getTime() || Date.now(),
+        };
+
+        if (chatId !== 'default') {
+          await savePushMessageToIDB(msgRecord);
+          try {
+            const openClients = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+            for (const client of openClients) {
+              client.postMessage({ type: 'ALATEXT_PUSH_RECEIVED', message: msgRecord });
+            }
+          } catch (e) {}
+        }
 
         // Fetch existing active notification for this chat thread
         const existingNotifs = await self.registration.getNotifications({ tag });
@@ -58,7 +132,7 @@ self.addEventListener('push', function(event) {
           tag: tag,
           renotify: true,
           data: {
-            url: data.url || `/chat?id=${chatId}`,
+            url: data.url || (chatId !== 'default' ? `/chat?id=${chatId}` : '/'),
             chat_id: chatId,
             messages: messages,
           },
@@ -74,16 +148,25 @@ self.addEventListener('push', function(event) {
 
 self.addEventListener('notificationclick', function(event) {
   event.notification.close();
+  const targetUrl = event.notification.data?.url || '/';
   event.waitUntil(
-    clients.matchAll({ type: 'window' }).then(windowClients => {
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async function(windowClients) {
       for (var i = 0; i < windowClients.length; i++) {
         var client = windowClients[i];
-        if (client.url.indexOf(event.notification.data?.url || '/') !== -1 && 'focus' in client) {
-          return client.focus();
+        if ('focus' in client) {
+          await client.focus();
+          try {
+            client.postMessage({
+              type: 'ALATEXT_OPEN_CHAT',
+              url: targetUrl,
+              chat_id: event.notification.data?.chat_id,
+            });
+          } catch (e) {}
+          return client;
         }
       }
       if (clients.openWindow) {
-        return clients.openWindow(event.notification.data?.url || '/');
+        return clients.openWindow(targetUrl);
       }
     })
   );

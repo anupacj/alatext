@@ -386,7 +386,13 @@ export default function Profile() {
                       alert("Your browser is blocking notifications! Click the padlock icon next to the URL, change Notifications to Allow, and refresh the page.");
                     } else {
                       const perm = await Notification.requestPermission();
-                      if (perm === "granted") alert("Notifications enabled!");
+                      if (perm === "granted") {
+                        if (user?.id) {
+                          const { registerPushNotifications } = await import("../../lib/push");
+                          await registerPushNotifications(user.id);
+                        }
+                        alert("Notifications enabled!");
+                      }
                     }
                   }
                 }}
@@ -673,7 +679,13 @@ export default function Profile() {
                           alert("Your browser is blocking notifications! Click the padlock icon next to the URL, change Notifications to Allow, and refresh the page.");
                         } else {
                           const perm = await Notification.requestPermission();
-                          if (perm === "granted") alert("Notifications enabled!");
+                          if (perm === "granted") {
+                            if (user?.id) {
+                              const { registerPushNotifications } = await import("../../lib/push");
+                              await registerPushNotifications(user.id);
+                            }
+                            alert("Notifications enabled!");
+                          }
                         }
                       }
                     }}
