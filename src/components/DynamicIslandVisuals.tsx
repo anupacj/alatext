@@ -1114,9 +1114,12 @@ const visualStyles = StyleSheet.create({
   },
   expandedContainer: {
     flex: 1,
-    paddingHorizontal: 12,
-    paddingTop: 10,
-    paddingBottom: 10,
+    width: "100%",
+    height: "100%",
+    backgroundColor: "rgba(8, 10, 14, 0.76)",
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 12,
     justifyContent: "space-between",
   },
   expandedTopRow: {

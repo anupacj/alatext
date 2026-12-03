@@ -479,8 +479,8 @@ export default function ChatScreen() {
 
   const baseH = effectivePillHeight;
   const isVideoConnected = callState.status === "connected" && callState.callType === "video";
-  const expandedH = isVideoConnected ? 245 : (callState.status !== "idle" ? 168 : 138);
-  const dynamicBorderRadius = notchConfig.islandBorderRadius || 42;
+  const expandedH = isVideoConnected ? 255 : (callState.status !== "idle" ? 178 : 158);
+  const dynamicBorderRadius = notchConfig.islandBorderRadius || 32;
 
   const centerIslandAnimatedStyle = isDynamicIslandActive
     ? {
@@ -3741,9 +3741,9 @@ export default function ChatScreen() {
             <RNAnimated.View
               style={{
                 flexDirection: "row",
-                alignItems: "center",
+                alignItems: isDynamicIslandActive ? "flex-start" : "center",
                 flex: 1,
-                gap: 8,
+                gap: (isDynamicIslandActive && (isIslandExpanded || callState.status !== "idle" || isHeartGlowing)) ? 0 : 8,
                 opacity: searchHeaderAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
               }}
             >
@@ -3789,7 +3789,7 @@ export default function ChatScreen() {
                       experimentalBlurMethod="dimezisBlurView"
                       blurReductionFactor={4}
                       intensity={Platform.OS === "android" ? 50 : 30}
-                      tint="dark"
+                      tint={isAmoled || showWallpaper || (theme.id !== "light" && theme.id !== "pink") ? "dark" : "light"}
                       style={StyleSheet.absoluteFill}
                     />
                     <ChevronLeft size={24} color={headerIconColor} />
@@ -3808,15 +3808,16 @@ export default function ChatScreen() {
                     position: "relative",
                     zIndex: 10000,
                     borderColor: isHeartGlowing
-                      ? "rgba(255, 255, 255, 0.16)"
-                      : "rgba(255, 255, 255, 0.12)",
-                    overflow: "visible",
+                      ? "rgba(244, 63, 94, 0.38)"
+                      : "rgba(255, 255, 255, 0.14)",
+                    overflow: "hidden",
+                    ...((isIslandExpanded || callState.status !== "idle") ? { paddingLeft: 0, paddingRight: 0 } : {}),
                     ...(Platform.OS === "web" ? {
                       backdropFilter: "none",
                       WebkitBackdropFilter: "none",
                       boxShadow: isHeartGlowing
                         ? "0 4px 25px rgba(244, 63, 94, 0.35), 0 0 12px rgba(244, 63, 94, 0.2)"
-                        : "0 4px 20px rgba(0, 0, 0, 0.4)",
+                        : "0 4px 20px rgba(0, 0, 0, 0.45)",
                     } : {}),
                   },
                   centerIslandAnimatedStyle,
@@ -3990,7 +3991,7 @@ export default function ChatScreen() {
                       <Text 
                         style={[
                           styles.headerTitle, 
-                          { color: isAmoled ? "#ffffff" : (theme.id === "light" ? "#111111" : theme.id === "pink" ? "#5c0a2e" : "#ffffff") },
+                          { color: (isDynamicIslandActive || isHeartGlowing || isAmoled) ? "#ffffff" : (theme.id === "light" ? "#111111" : theme.id === "pink" ? "#5c0a2e" : "#ffffff") },
                           chatSettings?.font_family && chatSettings.font_family !== "system" ? { fontFamily: chatSettings.font_family } : {}
                         ]} 
                         numberOfLines={1}
@@ -4009,7 +4010,7 @@ export default function ChatScreen() {
                           <DynamicTypingDots color={theme.accent || "#5865F2"} active={true} />
                         </View>
                       ) : isGroup ? (
-                        <Text style={[styles.groupSubtitle, chatSettings?.font_family && chatSettings.font_family !== "system" ? { fontFamily: chatSettings.font_family } : {}]}>
+                        <Text style={[styles.groupSubtitle, (isDynamicIslandActive || isHeartGlowing) && { color: "rgba(255,255,255,0.68)" }, chatSettings?.font_family && chatSettings.font_family !== "system" ? { fontFamily: chatSettings.font_family } : {}]}>
                           {groupMemberCount > 0 ? `${groupMemberCount} members` : "Group"}
                         </Text>
                       ) : targetUser ? (
@@ -4018,6 +4019,7 @@ export default function ChatScreen() {
                             style={[
                               styles.lastSeenText, 
                               !isTargetOnline && styles.offlineText,
+                              !isTargetOnline && (isDynamicIslandActive || isHeartGlowing) && { color: "rgba(255,255,255,0.68)" },
                               chatSettings?.font_family && chatSettings.font_family !== "system" ? { fontFamily: chatSettings.font_family } : {}
                             ]}
                             numberOfLines={1}
@@ -4056,7 +4058,7 @@ export default function ChatScreen() {
                     experimentalBlurMethod="dimezisBlurView"
                     blurReductionFactor={4}
                     intensity={Platform.OS === "android" ? 50 : 30}
-                    tint="dark"
+                    tint={isAmoled || showWallpaper || (theme.id !== "light" && theme.id !== "pink") ? "dark" : "light"}
                     style={StyleSheet.absoluteFill}
                   />
                   {!isGroup && (
