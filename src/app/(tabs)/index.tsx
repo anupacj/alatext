@@ -389,6 +389,22 @@ export default function Home() {
           if (!isFromMe) {
             playNotificationChime();
             tabTitleManager.incrementUnread();
+            if (Platform.OS !== "web" && AppState.currentState !== "active") {
+              AsyncStorage.setItem(
+                "@alatext_bg_last_sync_ts",
+                String(new Date(newMsg.created_at).getTime() || Date.now())
+              ).catch(() => {});
+              import("../../lib/nativeBackgroundSync")
+                .then((m) =>
+                  m.triggerLocalMessageNotification({
+                    chatId: newMsg.chat_id,
+                    senderName: "New message",
+                    body: newMsg.content || "",
+                    type: newMsg.type || "text",
+                  })
+                )
+                .catch(() => {});
+            }
           }
         }
       )

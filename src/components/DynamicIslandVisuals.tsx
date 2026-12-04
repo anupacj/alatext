@@ -454,15 +454,6 @@ export function DynamicIslandExpandedView({
 
   return (
     <View {...panResponder.panHandlers} style={[visualStyles.expandedContainer, { overflow: "hidden" }]}>
-      <BlurView
-        blurTarget={blurTarget}
-        blurMethod="dimezisBlurView"
-        experimentalBlurMethod="dimezisBlurView"
-        blurReductionFactor={4}
-        intensity={Platform.OS === "android" ? 50 : 35}
-        tint="dark"
-        style={StyleSheet.absoluteFill}
-      />
       {/* Top Header Row */}
       <View style={visualStyles.expandedTopRow}>
         <View
@@ -1116,7 +1107,7 @@ const visualStyles = StyleSheet.create({
     flex: 1,
     width: "100%",
     height: "100%",
-    backgroundColor: "rgba(8, 10, 14, 0.76)",
+    backgroundColor: "#000000",
     paddingHorizontal: 14,
     paddingTop: 12,
     paddingBottom: 12,

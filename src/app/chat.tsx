@@ -1108,6 +1108,37 @@ export default function ChatScreen() {
   const [viewportBottom, setViewportBottom] = useState(0);
   const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
   const [visualViewportHeight, setVisualViewportHeight] = useState<number | null>(null);
+  const baselineWindowHeightRef = useRef<number>(Dimensions.get("window").height);
+
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      const kbHeight = e.endCoordinates?.height || 0;
+      const currentWinHeight = Dimensions.get("window").height;
+      const windowShrink = Math.max(0, baselineWindowHeightRef.current - currentWinHeight);
+      // On Android 11+ / Edge-to-Edge, adjustResize does not shrink window height; offset bottom manually
+      const neededBottom = windowShrink > kbHeight * 0.5 ? 0 : kbHeight;
+      setIsKeyboardOpen(true);
+      setViewportBottom(neededBottom);
+      setTimeout(() => {
+        flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
+      }, 60);
+    });
+
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      baselineWindowHeightRef.current = Dimensions.get("window").height;
+      setIsKeyboardOpen(false);
+      setViewportBottom(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     if (Platform.OS !== "web" || typeof window === "undefined") return;
@@ -4548,7 +4579,7 @@ export default function ChatScreen() {
             contentContainerStyle={[
               styles.listContainer,
               !isDesktop && {
-                paddingTop: (Platform.OS === "web" ? (isKeyboardOpen ? 66 : 82) : 98) + (notchConfig.topOffset || 0) + (notchConfig.mode === "floating_breathe" ? 16 : 0),
+                paddingTop: (Platform.OS === "web" ? (isKeyboardOpen ? 66 : 82) : 98) + (notchConfig.topOffset || 0) + (notchConfig.mode === "floating_breathe" ? 16 : 0) + (Platform.OS !== "web" ? viewportBottom : 0),
               },
               isGlassKeyboardOpen && !isDesktop && {
                 paddingTop: (Platform.OS === "web" ? (isDesktop ? 74 : 82) : 98) + 290,

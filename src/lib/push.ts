@@ -17,7 +17,16 @@ function urlB64ToUint8Array(base64String: string) {
 }
 
 export async function registerPushNotifications(userId: string) {
-  if (Platform.OS !== 'web' || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+  if (Platform.OS !== 'web') {
+    try {
+      const { registerNativeNotificationsAndBackgroundSync } = await import('./nativeBackgroundSync');
+      await registerNativeNotificationsAndBackgroundSync(userId);
+    } catch (e) {
+      console.warn('Native notification registration error:', e);
+    }
+    return;
+  }
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
     return;
   }
 

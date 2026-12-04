@@ -1,4 +1,6 @@
-import { Stack } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
+import * as Notifications from 'expo-notifications';
+import '../lib/nativeBackgroundSync';
 import { AuthProvider } from '../context/AuthContext';
 import { ThemeProvider, useTheme } from '../context/ThemeContext';
 import { useEffect } from 'react';
@@ -16,6 +18,18 @@ SplashScreen.preventAutoHideAsync();
 
 function RootNavigator() {
   const { theme } = useTheme();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      const chatId = response?.notification?.request?.content?.data?.chat_id as string | undefined;
+      if (chatId) {
+        router.push({ pathname: '/chat', params: { id: chatId } });
+      }
+    });
+    return () => sub.remove();
+  }, [router]);
 
   useEffect(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
