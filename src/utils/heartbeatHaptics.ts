@@ -2,23 +2,20 @@ import { Platform } from "react-native";
 import * as Haptics from "expo-haptics";
 
 /**
- * Triggers a realistic 4-cycle "lub-dub" human heartbeat haptic vibration
- * Each cycle:
- *   Lub (70ms) -> pause 80ms -> Dub (140ms) -> rest 420ms
- * Plays 4 continuous cycles (~2.6s total), matching the thinking of you pulse!
+ * Triggers a realistic 3-cycle "lub-dub" human heartbeat haptic (~75 BPM / 800ms per beat)
+ * Web uses crisp LRA micro-pulses (22ms lub -> 110ms gap -> 15ms dub -> 650ms rest)
+ * Native uses discrete Taptic/LRA impacts (Medium lub -> 110ms -> Light dub)
  */
 export async function triggerHeartbeatHaptic(): Promise<void> {
-  // Web vibration API
+  // Web vibration API (micro-pulses avoid continuous ERM-style buzzing)
   if (Platform.OS === "web" && typeof navigator !== "undefined" && navigator.vibrate) {
     try {
       navigator.vibrate([
-        70, 80, 140, // Cycle 1
-        420,
-        70, 80, 140, // Cycle 2
-        420,
-        70, 80, 140, // Cycle 3
-        420,
-        70, 80, 140, // Cycle 4
+        22, 110, 15, // Cycle 1
+        650,
+        22, 110, 15, // Cycle 2
+        650,
+        22, 110, 15, // Cycle 3
       ]);
     } catch {}
   }
@@ -30,19 +27,17 @@ export async function triggerHeartbeatHaptic(): Promise<void> {
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
         setTimeout(async () => {
           try {
-            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
           } catch {}
-        }, 90);
+        }, 110);
       } catch {}
     };
 
     // Cycle 1
     playOneCycle();
     // Cycle 2
-    setTimeout(playOneCycle, 680);
+    setTimeout(playOneCycle, 800);
     // Cycle 3
-    setTimeout(playOneCycle, 1360);
-    // Cycle 4
-    setTimeout(playOneCycle, 2040);
+    setTimeout(playOneCycle, 1600);
   } catch {}
 }
