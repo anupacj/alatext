@@ -1096,11 +1096,11 @@ export default function ChatScreen() {
   );
 
   const runHeartPingPrepareAndSequence = useCallback(
-    (displayName: string, pillText: string, onPhase1Complete?: () => void) => {
+    (displayName: string, onPhase1Complete?: () => void) => {
       clearThinkingSequence();
       setIsHeartPreparing(true);
-      setIsHeartGlowing(true);
-      showThinkingNotification(pillText, { leftText: displayName, rightText: "thinking of you" }, 2350);
+      setIsHeartGlowing(false);
+      setThinkingOfYou(null);
 
       pillBorderGlowAnim.setValue(0);
       RNAnimated.sequence([
@@ -1136,33 +1136,36 @@ export default function ChatScreen() {
         startThinkingExpandedSequence(displayName);
       }, 2400);
     },
-    [clearThinkingSequence, pillBorderGlowAnim, showThinkingNotification, startThinkingExpandedSequence]
+    [clearThinkingSequence, pillBorderGlowAnim, startThinkingExpandedSequence]
   );
 
   const triggerHeartPing = useCallback(async () => {
     if (isHeartPreparing || thinkingIslandPhase !== null) return;
 
-    const partnerName = targetUser?.nickname || targetUser?.username || name || "Partner";
-    const senderName = user?.user_metadata?.username || myNicknameFromPartner || "Someone";
+    const partnerName =
+      targetUser?.nickname || targetUser?.display_name || targetUser?.username || "Partner";
+    const senderName =
+      (myProfile as any)?.nickname ||
+      myProfile?.display_name ||
+      myProfile?.username ||
+      user?.user_metadata?.username ||
+      myNicknameFromPartner ||
+      "Someone";
 
-    runHeartPingPrepareAndSequence(
-      partnerName,
-      partnerName ? `Thinking of ${partnerName}...` : "Thinking of you...",
-      () => {
-        if (typingChannelRef.current) {
-          typingChannelRef.current.send({
-            type: "broadcast",
-            event: "ping",
-            payload: {
-              sender_id: user?.id,
-              sender_name: senderName,
-              text: senderName ? `${senderName} is thinking of you...` : "Thinking of you...",
-            },
-          });
-        }
+    runHeartPingPrepareAndSequence(partnerName, () => {
+      if (typingChannelRef.current) {
+        typingChannelRef.current.send({
+          type: "broadcast",
+          event: "ping",
+          payload: {
+            sender_id: user?.id,
+            sender_name: senderName,
+            text: `${senderName} is thinking of you...`,
+          },
+        });
       }
-    );
-  }, [isHeartPreparing, thinkingIslandPhase, runHeartPingPrepareAndSequence, targetUser, name, user, myNicknameFromPartner]);
+    });
+  }, [isHeartPreparing, thinkingIslandPhase, runHeartPingPrepareAndSequence, targetUser, myProfile, user, myNicknameFromPartner]);
 
   const flatListRef = useRef<FlatList>(null);
   const chatBlurTargetRef = useRef<View | null>(null);
@@ -2202,10 +2205,7 @@ export default function ChatScreen() {
             targetUser?.username ||
             name ||
             "Someone";
-          runHeartPingPrepareAndSequence(
-            senderDisplayName,
-            payload.payload?.text || `${senderDisplayName} is thinking of you...`
-          );
+          runHeartPingPrepareAndSequence(senderDisplayName);
           if (payload.payload?.loveGlow) {
             triggerLoveGlow();
             triggerMoodWallpaper("love");
@@ -4112,19 +4112,20 @@ export default function ChatScreen() {
                   >
                     {isDynamicIslandActive && thinkingOfYou?.leftText && thinkingOfYou?.rightText ? (
                       <>
-                        {/* Left wing: heart + name cleanly to the left of the camera hole */}
+                        {/* Left wing: heart + name hugging the left side of the camera hole */}
                         <View
                           style={{
                             flex: 1,
                             flexDirection: "row",
                             alignItems: "center",
-                            justifyContent: "flex-start",
+                            justifyContent: "flex-end",
                             gap: 5,
                             overflow: "hidden",
+                            paddingRight: 4,
                           }}
                         >
                           <RNAnimated.View style={{ transform: [{ scale: heartAnim }] }}>
-                            <Heart size={15} color="#f43f5e" fill="#f43f5e" />
+                            <Heart size={14} color="#f43f5e" fill="#f43f5e" />
                           </RNAnimated.View>
                           <Text
                             numberOfLines={1}
@@ -4146,16 +4147,17 @@ export default function ChatScreen() {
                         </View>
 
                         {/* Center dead-zone spacer for the camera punch-hole */}
-                        <View style={{ width: 42 }} />
+                        <View style={{ width: 28 }} />
 
-                        {/* Right wing: thinking of you cleanly to the right of the camera hole */}
+                        {/* Right wing: thinking of you hugging the right side of the camera hole */}
                         <View
                           style={{
                             flex: 1,
                             flexDirection: "row",
                             alignItems: "center",
-                            justifyContent: "flex-end",
+                            justifyContent: "flex-start",
                             overflow: "hidden",
+                            paddingLeft: 4,
                           }}
                         >
                           <ShinyText
