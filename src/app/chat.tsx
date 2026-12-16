@@ -4298,12 +4298,9 @@ export default function ChatScreen() {
                           {audioState.title ? `Playing ${audioState.title}...` : "Playing audio letter..."}
                         </Text>
                       ) : isDynamicIslandActive && notchConfig.dynamicAnimationsEnabled && isTyping ? (
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                          <Text style={[styles.lastSeenText, { color: theme.accent || "#5865F2", fontWeight: "600" }]} numberOfLines={1}>
-                            {typingUsername ? `${typingUsername} is typing` : "typing"}
-                          </Text>
-                          <DynamicTypingDots color={theme.accent || "#5865F2"} active={true} />
-                        </View>
+                        <Text style={[styles.lastSeenText, { color: theme.accent || "#5865F2", fontWeight: "600" }]} numberOfLines={1}>
+                          {isGroup && typingUsername ? `${typingUsername} is typing` : "typing"}
+                        </Text>
                       ) : isGroup ? (
                         <Text style={[styles.groupSubtitle, (isDynamicIslandActive || isHeartGlowing) && { color: "rgba(255,255,255,0.68)" }, chatSettings?.font_family && chatSettings.font_family !== "system" ? { fontFamily: chatSettings.font_family } : {}]}>
                           {groupMemberCount > 0 ? `${groupMemberCount} members` : "Group"}
@@ -4326,11 +4323,15 @@ export default function ChatScreen() {
                     </View>
 
                     {/* Dynamic Island Animated Indicator on the Right Side */}
-                    {isDynamicIslandActive && notchConfig.dynamicAnimationsEnabled && audioState.isPlaying && (
+                    {isDynamicIslandActive && notchConfig.dynamicAnimationsEnabled && audioState.isPlaying ? (
                       <View style={{ marginRight: 8 }}>
                         <DynamicEqualizerBars color="#10b981" active={true} />
                       </View>
-                    )}
+                    ) : isDynamicIslandActive && notchConfig.dynamicAnimationsEnabled && isTyping ? (
+                      <View style={{ marginRight: 8 }}>
+                        <DynamicTypingDots color={theme.accent || "#5865F2"} active={true} />
+                      </View>
+                    ) : null}
                   </TouchableOpacity>
                 )}
               </RNAnimated.View>
