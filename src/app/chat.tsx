@@ -439,19 +439,19 @@ export default function ChatScreen() {
           {
             translateX: islandAnim.interpolate({
               inputRange: [0, 1, 2, 2.35],
-              outputRange: [0, -10, -32, -40],
+              outputRange: [0, 0, -32, -40],
             }),
           },
           {
             scale: islandAnim.interpolate({
               inputRange: [0, 1, 2, 2.35],
-              outputRange: [1, 0.94, 0.5, 0.4],
+              outputRange: [1, 1, 0.5, 0.4],
             }),
           },
         ],
         opacity: islandAnim.interpolate({
-          inputRange: [0, 0.8, 1.3, 2, 2.35],
-          outputRange: [1, 0.9, 0, 0, 0],
+          inputRange: [0, 1, 1.35, 2, 2.35],
+          outputRange: [1, 1, 0, 0, 0],
         }),
       }
     : {};
@@ -469,19 +469,19 @@ export default function ChatScreen() {
           {
             translateX: islandAnim.interpolate({
               inputRange: [0, 1, 2, 2.35],
-              outputRange: [0, 10, 32, 40],
+              outputRange: [0, 0, 32, 40],
             }),
           },
           {
             scale: islandAnim.interpolate({
               inputRange: [0, 1, 2, 2.35],
-              outputRange: [1, 0.94, 0.5, 0.4],
+              outputRange: [1, 1, 0.5, 0.4],
             }),
           },
         ],
         opacity: islandAnim.interpolate({
-          inputRange: [0, 0.8, 1.3, 2, 2.35],
-          outputRange: [1, 0.9, 0, 0, 0],
+          inputRange: [0, 1, 1.35, 2, 2.35],
+          outputRange: [1, 1, 0, 0, 0],
         }),
       }
     : {};
@@ -4351,16 +4351,8 @@ export default function ChatScreen() {
                       style={[
                         styles.floatingIconBtn,
                         (isHeartPreparing || isHeartGlowing) && {
-                          backgroundColor: "rgba(244, 63, 94, 0.25)",
+                          backgroundColor: "rgba(244, 63, 94, 0.22)",
                           borderRadius: 9999,
-                          shadowColor: "#f43f5e",
-                          shadowOffset: { width: 0, height: 0 },
-                          shadowOpacity: 1,
-                          shadowRadius: 16,
-                          elevation: 10,
-                          ...(Platform.OS === "web" ? {
-                            boxShadow: "0 0 16px #f43f5e, 0 0 30px rgba(244, 63, 94, 0.8)",
-                          } : {}),
                         }
                       ]}
                       onPress={triggerHeartPing}
@@ -4369,10 +4361,6 @@ export default function ChatScreen() {
                     >
                       <RNAnimated.View style={{
                         transform: [{ scale: heartAnim }],
-                        opacity: isHeartGlowing ? heartAnim.interpolate({
-                          inputRange: [1, 1.15, 1.35],
-                          outputRange: [1, 0.45, 1]
-                        }) : 1
                       }}>
                         <Heart
                           size={20}
