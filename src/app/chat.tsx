@@ -44,6 +44,13 @@ import { ParallaxWallpaper } from "../components/ParallaxWallpaper";
 import { detectEndlessByes, countByesInText } from "../lib/byeDetector";
 import { isLoveMessage } from "../lib/loveDetector";
 import { getDailyByeQuote } from "../lib/sleepyByeQuotes";
+import {
+  HEART_PING_PREFIX,
+  pickHeartPingPhrase,
+  isHeartPingSystemContent,
+  stripHeartPingPrefix,
+  formatHeartPingTime,
+} from "../lib/heartPingQuotes";
 import { renderFormattedContent } from "../lib/formatText";
 import { LottieSticker } from "../components/LottieSticker";
 import { supabase } from "../lib/supabase";
@@ -1164,7 +1171,7 @@ export default function ChatScreen() {
       myNicknameFromPartner ||
       "Someone";
 
-    runHeartPingPrepareAndSequence(partnerName, () => {
+    runHeartPingPrepareAndSequence(partnerName, async () => {
       if (typingChannelRef.current) {
         typingChannelRef.current.send({
           type: "broadcast",
@@ -1176,8 +1183,18 @@ export default function ChatScreen() {
           },
         });
       }
+      const chatIdTarget = currentChatId || id;
+      if (chatIdTarget && user?.id) {
+        const phrase = pickHeartPingPhrase();
+        await supabase.from("messages").insert({
+          chat_id: chatIdTarget,
+          sender_id: user.id,
+          content: `${HEART_PING_PREFIX}${phrase}`,
+          type: "system",
+        });
+      }
     });
-  }, [isHeartPreparing, thinkingIslandPhase, runHeartPingPrepareAndSequence, targetUser, myProfile, user, myNicknameFromPartner]);
+  }, [isHeartPreparing, thinkingIslandPhase, runHeartPingPrepareAndSequence, targetUser, myProfile, user, myNicknameFromPartner, currentChatId, id]);
 
   const flatListRef = useRef<FlatList>(null);
   const chatBlurTargetRef = useRef<View | null>(null);
@@ -7247,6 +7264,79 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
   }
 
   if (item.type === "system") {
+    if (isHeartPingSystemContent(item.text)) {
+      const myMinute = Math.floor((item.created_at_ts || 0) / 60000);
+      const newerMsg = index > 0 ? messages[index - 1] : null;
+      if (
+        newerMsg &&
+        newerMsg.type === "system" &&
+        newerMsg.sender_id === item.sender_id &&
+        isHeartPingSystemContent(newerMsg.text) &&
+        Math.floor((newerMsg.created_at_ts || 0) / 60000) === myMinute
+      ) {
+        return null;
+      }
+
+      let pingCount = 1;
+      for (let j = index + 1; j < messages.length; j++) {
+        const olderMsg = messages[j];
+        if (
+          olderMsg &&
+          olderMsg.type === "system" &&
+          olderMsg.sender_id === item.sender_id &&
+          isHeartPingSystemContent(olderMsg.text) &&
+          Math.floor((olderMsg.created_at_ts || 0) / 60000) === myMinute
+        ) {
+          pingCount++;
+        } else {
+          break;
+        }
+      }
+
+      const timeStr = formatHeartPingTime(item.created_at_ts);
+      const displayPhrase = stripHeartPingPrefix(item.text || "");
+      const countAndTime = pingCount > 1 ? `${pingCount}x (${timeStr})` : `(${timeStr})`;
+
+      return (
+        <View style={[styles.systemMessageContainer, { marginVertical: 6 }]}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 7,
+              paddingHorizontal: 14,
+              paddingVertical: 7,
+              borderRadius: 999,
+              backgroundColor: "rgba(244, 63, 94, 0.14)",
+              borderWidth: 1,
+              borderColor: "rgba(244, 114, 182, 0.30)",
+              maxWidth: "90%",
+            }}
+          >
+            <Heart size={13} color="#f43f5e" fill="#f43f5e" />
+            <Text
+              style={[
+                {
+                  fontSize: 12.5,
+                  color: "rgba(255, 255, 255, 0.92)",
+                  flexShrink: 1,
+                },
+                chatSettings?.font_family && chatSettings.font_family !== "system"
+                  ? { fontFamily: chatSettings.font_family }
+                  : {},
+              ]}
+            >
+              <Text style={{ fontWeight: "700", color: "#fbcfe8" }}>{item.sender}</Text>{" "}
+              {displayPhrase}{" "}
+              <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(251, 207, 232, 0.72)" }}>
+                {countAndTime}
+              </Text>
+            </Text>
+          </View>
+        </View>
+      );
+    }
+
     const isWallpaperMsg = typeof item.text === "string" && item.text.includes("Tap here");
     return (
       <View style={styles.systemMessageContainer}>
