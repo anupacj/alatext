@@ -4083,21 +4083,17 @@ export default function ChatScreen() {
                   >
                     {isDynamicIslandActive && thinkingOfYou?.leftText && thinkingOfYou?.rightText ? (
                       <>
-                        {/* Left wing: heart + "Thinking" hugging the left side of the camera hole */}
+                        {/* Left wing: "Thinking" hugging the left side of the camera hole */}
                         <View
                           style={{
                             flex: 1,
                             flexDirection: "row",
                             alignItems: "center",
                             justifyContent: "flex-end",
-                            gap: 5,
                             overflow: "hidden",
                             paddingRight: 6,
                           }}
                         >
-                          <RNAnimated.View style={{ transform: [{ scale: heartAnim }] }}>
-                            <Heart size={14} color="#f43f5e" fill="#f43f5e" />
-                          </RNAnimated.View>
                           <ShinyText
                             text={thinkingOfYou.leftText}
                             speed={1.6}
@@ -4123,17 +4119,18 @@ export default function ChatScreen() {
                         </View>
 
                         {/* Center dead-zone spacer aligned to the camera punch-hole */}
-                        <View style={{ width: 46 }} />
+                        <View style={{ width: 44 }} />
 
-                        {/* Right wing: "of you" hugging the right side of the camera hole */}
+                        {/* Right wing: "of you" + heart hugging the right side of the camera hole */}
                         <View
                           style={{
                             flex: 1,
                             flexDirection: "row",
                             alignItems: "center",
                             justifyContent: "flex-start",
+                            gap: 5,
                             overflow: "hidden",
-                            paddingLeft: 8,
+                            paddingLeft: 6,
                           }}
                         >
                           <ShinyText
@@ -4148,7 +4145,7 @@ export default function ChatScreen() {
                                 fontWeight: "700",
                                 letterSpacing: 0.15,
                                 color: "#f43f5e",
-                                textAlign: "right",
+                                textAlign: "left",
                                 ...(Platform.OS === "web"
                                   ? { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }
                                   : {}),
@@ -4158,6 +4155,9 @@ export default function ChatScreen() {
                                 : {},
                             ]}
                           />
+                          <RNAnimated.View style={{ transform: [{ scale: heartAnim }] }}>
+                            <Heart size={14} color="#f43f5e" fill="#f43f5e" />
+                          </RNAnimated.View>
                         </View>
                       </>
                     ) : (
