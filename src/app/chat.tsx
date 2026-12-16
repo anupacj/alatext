@@ -1083,8 +1083,8 @@ export default function ChatScreen() {
         triggerHeartbeatHaptic();
         activateHeartGlowAndBlink();
         showThinkingNotification(
-          `${displayName || "Someone"} is thinking of you`,
-          { leftText: displayName || "Someone", rightText: "thinking of you" },
+          "Thinking of you...",
+          { leftText: "Thinking", rightText: "of you" },
           2800
         );
       }, 3820);
@@ -4081,44 +4081,49 @@ export default function ChatScreen() {
                   >
                     {isDynamicIslandActive && thinkingOfYou?.leftText && thinkingOfYou?.rightText ? (
                       <>
-                        {/* Left wing: heart + name hugging the left side of the camera hole */}
+                        {/* Left wing: heart + "Thinking" hugging the left side of the camera hole */}
                         <View
                           style={{
-                            flex: 1,
+                            flex: isGroup ? 1 : 1.45,
                             flexDirection: "row",
                             alignItems: "center",
                             justifyContent: "flex-end",
                             gap: 5,
                             overflow: "hidden",
-                            paddingRight: 4,
+                            paddingRight: 6,
                           }}
                         >
                           <RNAnimated.View style={{ transform: [{ scale: heartAnim }] }}>
                             <Heart size={14} color="#f43f5e" fill="#f43f5e" />
                           </RNAnimated.View>
-                          <Text
-                            numberOfLines={1}
-                            ellipsizeMode="tail"
+                          <ShinyText
+                            text={thinkingOfYou.leftText}
+                            speed={1.6}
+                            color="#f43f5e"
+                            shineColor="#ffffff"
+                            spread={120}
                             style={[
                               {
                                 fontSize: 12,
                                 fontWeight: "700",
-                                color: "#fbcfe8",
-                                flexShrink: 1,
+                                letterSpacing: 0.15,
+                                color: "#f43f5e",
+                                textAlign: "right",
+                                ...(Platform.OS === "web"
+                                  ? { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }
+                                  : {}),
                               },
                               chatSettings?.font_family && chatSettings.font_family !== "system"
                                 ? { fontFamily: chatSettings.font_family }
                                 : {},
                             ]}
-                          >
-                            {thinkingOfYou.leftText}
-                          </Text>
+                          />
                         </View>
 
-                        {/* Center dead-zone spacer for the camera punch-hole */}
-                        <View style={{ width: 28 }} />
+                        {/* Center dead-zone spacer aligned to the camera punch-hole */}
+                        <View style={{ width: 34 }} />
 
-                        {/* Right wing: thinking of you hugging the right side of the camera hole */}
+                        {/* Right wing: "of you" hugging the right side of the camera hole */}
                         <View
                           style={{
                             flex: 1,
@@ -4126,7 +4131,7 @@ export default function ChatScreen() {
                             alignItems: "center",
                             justifyContent: "flex-start",
                             overflow: "hidden",
-                            paddingLeft: 4,
+                            paddingLeft: 6,
                           }}
                         >
                           <ShinyText
