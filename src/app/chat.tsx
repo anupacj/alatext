@@ -3938,6 +3938,7 @@ export default function ChatScreen() {
                     accessibilityLabel="Back"
                   >
                     <BlurView
+                      pointerEvents="none"
                       blurTarget={chatBlurTargetRef}
                       blurMethod="dimezisBlurView"
                       experimentalBlurMethod="dimezisBlurView"
@@ -3946,7 +3947,9 @@ export default function ChatScreen() {
                       tint={isAmoled || showWallpaper || (theme.id !== "light" && theme.id !== "pink") ? "dark" : "light"}
                       style={StyleSheet.absoluteFill}
                     />
-                    <ChevronLeft size={24} color={headerIconColor} />
+                    <View style={{ zIndex: 2 }} pointerEvents="none">
+                      <ChevronLeft size={24} color={headerIconColor} />
+                    </View>
                   </TouchableOpacity>
                 )}
               </RNAnimated.View>
