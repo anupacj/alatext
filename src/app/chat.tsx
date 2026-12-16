@@ -39,6 +39,7 @@ import {
 import { AppleIntelligenceGlow } from "../components/AppleIntelligenceGlow";
 import { FloatingHearts } from "../components/FloatingHearts";
 import { SleepyByeBlocker } from "../components/SleepyByeBlocker";
+import { BlurRevealShimmerText } from "../components/BlurRevealShimmerText";
 import { ParallaxWallpaper } from "../components/ParallaxWallpaper";
 import { detectEndlessByes, countByesInText } from "../lib/byeDetector";
 import { isLoveMessage } from "../lib/loveDetector";
@@ -346,7 +347,10 @@ export default function ChatScreen() {
   const [pingVisible, setPingVisible] = useState(false);
   const [isHeartPreparing, setIsHeartPreparing] = useState(false);
   const [isHeartGlowing, setIsHeartGlowing] = useState(false);
-  const [thinkingOfYou, setThinkingOfYou] = useState<{ text: string } | null>(null);
+  const [thinkingOfYou, setThinkingOfYou] = useState<{ text: string; leftText?: string; rightText?: string } | null>(null);
+  const [thinkingIslandPhase, setThinkingIslandPhase] = useState<null | "reveal" | "collapse" | "thinking_expanded">(null);
+  const [thinkingDisplayName, setThinkingDisplayName] = useState<string>("Someone");
+  const thinkingSequenceTimersRef = useRef<any[]>([]);
   const [loveGlowActive, setLoveGlowActive] = useState(false);
   const [floatingHeartsActive, setFloatingHeartsActive] = useState(false);
   const heartAnim = useRef(new RNAnimated.Value(1)).current;
@@ -396,8 +400,10 @@ export default function ChatScreen() {
     let target = 0;
     if (callState.status !== "idle") {
       target = 2; // Full expansion for active calling/ringing
-    } else if (isIslandExpanded) {
-      target = 2; // Full expansion for interactive Couple Compass & Distance Radar card
+    } else if (isIslandExpanded || thinkingIslandPhase === "reveal" || thinkingIslandPhase === "thinking_expanded") {
+      target = 2; // Full expansion for interactive card or Thinking of You reveal
+    } else if (thinkingIslandPhase === "collapse") {
+      target = 0; // Brief return to normal pill before re-expanding
     } else if (isHeartGlowing) {
       target = 1; // Keep side pills visible so the lit heart icon remains visible
     } else if (audioState.isPlaying || isTyping) {
@@ -412,7 +418,7 @@ export default function ChatScreen() {
       tension: 85,
       useNativeDriver: false,
     }).start();
-  }, [isDynamicIslandActive, notchConfig.dynamicAnimationsEnabled, callState.status, isIslandExpanded, audioState.isPlaying, isTyping, isHeartGlowing]);
+  }, [isDynamicIslandActive, notchConfig.dynamicAnimationsEnabled, callState.status, isIslandExpanded, thinkingIslandPhase, audioState.isPlaying, isTyping, isHeartGlowing]);
 
   // 6-Hour Ephemeral Mood States
   const [partnerMood, setPartnerMood] = useState<CoupleMood | null>(null);
@@ -1016,86 +1022,147 @@ export default function ChatScreen() {
     }, 3000);
   }, [heartAnim]);
 
-  const showThinkingNotification = useCallback((text: string) => {
-    setThinkingOfYou({ text });
-    if (thinkingTimerRef.current) clearTimeout(thinkingTimerRef.current);
+  const showThinkingNotification = useCallback(
+    (text: string, split?: { leftText: string; rightText: string }, durationMs = 3200) => {
+      setThinkingOfYou({ text, leftText: split?.leftText, rightText: split?.rightText });
+      if (thinkingTimerRef.current) clearTimeout(thinkingTimerRef.current);
 
-    thinkingAnim.setValue(0);
-    RNAnimated.spring(thinkingAnim, {
-      toValue: 1,
-      useNativeDriver: false,
-      friction: 7,
-      tension: 70,
-    }).start();
-
-    thinkingTimerRef.current = setTimeout(() => {
-      RNAnimated.timing(thinkingAnim, {
-        toValue: 0,
-        duration: 350,
+      thinkingAnim.setValue(0);
+      RNAnimated.spring(thinkingAnim, {
+        toValue: 1,
         useNativeDriver: false,
-      }).start(() => {
-        setThinkingOfYou(null);
-      });
-    }, 3200);
-  }, [thinkingAnim]);
+        friction: 7,
+        tension: 70,
+      }).start();
+
+      thinkingTimerRef.current = setTimeout(() => {
+        RNAnimated.timing(thinkingAnim, {
+          toValue: 0,
+          duration: 350,
+          useNativeDriver: false,
+        }).start(() => {
+          setThinkingOfYou(null);
+        });
+      }, durationMs);
+    },
+    [thinkingAnim]
+  );
+
+  const clearThinkingSequence = useCallback(() => {
+    thinkingSequenceTimersRef.current.forEach((t) => clearTimeout(t));
+    thinkingSequenceTimersRef.current = [];
+    if (heartPrepareTimerRef.current) {
+      clearTimeout(heartPrepareTimerRef.current);
+      heartPrepareTimerRef.current = null;
+    }
+    setThinkingIslandPhase(null);
+  }, []);
+
+  useEffect(() => {
+    if (callState.status !== "idle") {
+      clearThinkingSequence();
+    }
+  }, [callState.status, clearThinkingSequence]);
+
+  const startThinkingExpandedSequence = useCallback(
+    (displayName: string) => {
+      clearThinkingSequence();
+      setThinkingDisplayName(displayName || "Someone");
+      setThinkingOfYou(null);
+      setIsHeartGlowing(false);
+      setThinkingIslandPhase("reveal");
+
+      // Phase 2 -> collapse to normal pill after reveal completes
+      const collapseTimer = setTimeout(() => {
+        setThinkingIslandPhase("collapse");
+      }, 3400);
+
+      // Phase 3 -> re-expand with heartbeat vibration & pink Apple Intelligence glow
+      const reExpandTimer = setTimeout(() => {
+        setThinkingIslandPhase("thinking_expanded");
+        triggerHeartbeatHaptic();
+        activateHeartGlowAndBlink();
+      }, 3820);
+
+      // End Phase 3 -> collapse back to normal
+      const endTimer = setTimeout(() => {
+        setThinkingIslandPhase(null);
+        setIsHeartGlowing(false);
+      }, 6620);
+
+      thinkingSequenceTimersRef.current = [collapseTimer, reExpandTimer, endTimer];
+    },
+    [clearThinkingSequence, activateHeartGlowAndBlink]
+  );
+
+  const runHeartPingPrepareAndSequence = useCallback(
+    (displayName: string, pillText: string, onPhase1Complete?: () => void) => {
+      clearThinkingSequence();
+      setIsHeartPreparing(true);
+      setIsHeartGlowing(true);
+      showThinkingNotification(pillText, { leftText: displayName, rightText: "thinking of you" }, 2350);
+
+      pillBorderGlowAnim.setValue(0);
+      RNAnimated.sequence([
+        RNAnimated.timing(pillBorderGlowAnim, {
+          toValue: 1,
+          duration: 600,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: false,
+        }),
+        RNAnimated.timing(pillBorderGlowAnim, {
+          toValue: 0.15,
+          duration: 600,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: false,
+        }),
+        RNAnimated.timing(pillBorderGlowAnim, {
+          toValue: 1,
+          duration: 600,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: false,
+        }),
+        RNAnimated.timing(pillBorderGlowAnim, {
+          toValue: 0,
+          duration: 600,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: false,
+        }),
+      ]).start();
+
+      heartPrepareTimerRef.current = setTimeout(() => {
+        setIsHeartPreparing(false);
+        onPhase1Complete?.();
+        startThinkingExpandedSequence(displayName);
+      }, 2400);
+    },
+    [clearThinkingSequence, pillBorderGlowAnim, showThinkingNotification, startThinkingExpandedSequence]
+  );
 
   const triggerHeartPing = useCallback(async () => {
-    if (isHeartPreparing) return;
+    if (isHeartPreparing || thinkingIslandPhase !== null) return;
 
-    // Phase 1 (0ms - 2400ms): Light up the heart button & gently double-blink the center pill border (600ms x 4 = 2.4s)
-    setIsHeartPreparing(true);
-    if (heartPrepareTimerRef.current) clearTimeout(heartPrepareTimerRef.current);
+    const partnerName = targetUser?.nickname || targetUser?.username || name || "Partner";
+    const senderName = user?.user_metadata?.username || myNicknameFromPartner || "Someone";
 
-    pillBorderGlowAnim.setValue(0);
-    RNAnimated.sequence([
-      RNAnimated.timing(pillBorderGlowAnim, {
-        toValue: 1,
-        duration: 600,
-        easing: Easing.inOut(Easing.ease),
-        useNativeDriver: false,
-      }),
-      RNAnimated.timing(pillBorderGlowAnim, {
-        toValue: 0.15,
-        duration: 600,
-        easing: Easing.inOut(Easing.ease),
-        useNativeDriver: false,
-      }),
-      RNAnimated.timing(pillBorderGlowAnim, {
-        toValue: 1,
-        duration: 600,
-        easing: Easing.inOut(Easing.ease),
-        useNativeDriver: false,
-      }),
-      RNAnimated.timing(pillBorderGlowAnim, {
-        toValue: 0,
-        duration: 600,
-        easing: Easing.inOut(Easing.ease),
-        useNativeDriver: false,
-      }),
-    ]).start();
-
-    // Phase 2 (after 2400ms): Trigger vibration, screen halo, pill notification, and broadcast
-    heartPrepareTimerRef.current = setTimeout(async () => {
-      setIsHeartPreparing(false);
-      triggerHeartbeatHaptic();
-      activateHeartGlowAndBlink();
-      const partnerName = targetUser?.nickname || targetUser?.username || name;
-      showThinkingNotification(partnerName ? `Thinking of ${partnerName}...` : "Thinking of you...");
-
-      const senderName = user?.user_metadata?.username || myNicknameFromPartner || "Someone";
-      if (typingChannelRef.current) {
-        typingChannelRef.current.send({
-          type: "broadcast",
-          event: "ping",
-          payload: {
-            sender_id: user?.id,
-            sender_name: senderName,
-            text: senderName ? `${senderName} is thinking of you...` : "Thinking of you...",
-          },
-        });
+    runHeartPingPrepareAndSequence(
+      partnerName,
+      partnerName ? `Thinking of ${partnerName}...` : "Thinking of you...",
+      () => {
+        if (typingChannelRef.current) {
+          typingChannelRef.current.send({
+            type: "broadcast",
+            event: "ping",
+            payload: {
+              sender_id: user?.id,
+              sender_name: senderName,
+              text: senderName ? `${senderName} is thinking of you...` : "Thinking of you...",
+            },
+          });
+        }
       }
-    }, 2400);
-  }, [isHeartPreparing, pillBorderGlowAnim, activateHeartGlowAndBlink, showThinkingNotification, targetUser, name, user, myNicknameFromPartner, id]);
+    );
+  }, [isHeartPreparing, thinkingIslandPhase, runHeartPingPrepareAndSequence, targetUser, name, user, myNicknameFromPartner]);
 
   const flatListRef = useRef<FlatList>(null);
   const chatBlurTargetRef = useRef<View | null>(null);
@@ -2128,9 +2195,17 @@ export default function ChatScreen() {
       })
       .on("broadcast", { event: "ping" }, (payload: any) => {
         if (payload.payload?.senderId !== user.id && payload.payload?.sender_id !== user.id) {
-          activateHeartGlowAndBlink();
-          triggerHeartbeatHaptic();
-          showThinkingNotification(payload.payload?.text || "Thinking of you...");
+          const senderDisplayName =
+            payload.payload?.sender_name ||
+            targetUser?.nickname ||
+            targetUser?.display_name ||
+            targetUser?.username ||
+            name ||
+            "Someone";
+          runHeartPingPrepareAndSequence(
+            senderDisplayName,
+            payload.payload?.text || `${senderDisplayName} is thinking of you...`
+          );
           if (payload.payload?.loveGlow) {
             triggerLoveGlow();
             triggerMoodWallpaper("love");
@@ -3792,8 +3867,9 @@ export default function ChatScreen() {
             }}
           />
         )}
-        <AppleIntelligenceGlow visible={!!thinkingOfYou || loveGlowActive} screenRadius={screenRadius} />
+        <AppleIntelligenceGlow visible={(!!thinkingOfYou && !isHeartPreparing) || loveGlowActive || thinkingIslandPhase === "thinking_expanded"} screenRadius={screenRadius} />
         <View
+          pointerEvents="box-none"
           style={[
             styles.floatingHeaderWrapper,
             { paddingTop: headerPaddingTop, zIndex: 100 },
@@ -3869,15 +3945,15 @@ export default function ChatScreen() {
                   styles.headerPill,
                   styles.headerProfilePill,
                   headerGlassStyle,
-                  (isDynamicIslandActive || isHeartGlowing || isHeartPreparing) && {
+                  (isDynamicIslandActive || isHeartGlowing || isHeartPreparing || thinkingIslandPhase === "reveal" || thinkingIslandPhase === "thinking_expanded") && {
                     backgroundColor: "#000000",
                     position: "relative",
                     zIndex: 10000,
-                    borderColor: isHeartGlowing
+                    borderColor: (isHeartGlowing || thinkingIslandPhase === "reveal" || thinkingIslandPhase === "thinking_expanded")
                       ? "rgba(244, 63, 94, 0.38)"
                       : "rgba(255, 255, 255, 0.14)",
                     overflow: isHeartPreparing ? "visible" : "hidden",
-                    ...((isIslandExpanded || callState.status !== "idle") ? { paddingLeft: 0, paddingRight: 0 } : {}),
+                    ...((isIslandExpanded || callState.status !== "idle" || thinkingIslandPhase === "reveal" || thinkingIslandPhase === "thinking_expanded") ? { paddingLeft: 0, paddingRight: 0 } : {}),
                     ...(Platform.OS === "web" ? {
                       backdropFilter: "none",
                       WebkitBackdropFilter: "none",
@@ -3922,17 +3998,108 @@ export default function ChatScreen() {
                     ]}
                   />
                 )}
-                {isHeartGlowing ? (
+                {callState.status === "idle" && thinkingIslandPhase === "reveal" ? (
+                  <View
+                    style={{
+                      flex: 1,
+                      width: "100%",
+                      height: "100%",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      paddingHorizontal: 22,
+                      paddingVertical: 14,
+                      backgroundColor: "rgba(244, 114, 182, 0.08)",
+                    }}
+                  >
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 6,
+                        marginBottom: 8,
+                      }}
+                    >
+                      <Heart size={15} color="#f472b6" fill="#f472b6" />
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: "700",
+                          letterSpacing: 0.8,
+                          textTransform: "uppercase",
+                          color: "rgba(251, 207, 232, 0.9)",
+                        }}
+                      >
+                        Thinking of You
+                      </Text>
+                    </View>
+                    <BlurRevealShimmerText
+                      text={`${thinkingDisplayName} would like to know that they are thinking about you`}
+                      letterDelay={22}
+                      revealDuration={0.9}
+                      shimmerDelay={300}
+                      shimmerFadeIn={500}
+                      shimmerDuration={4}
+                      shimmerGradient="linear-gradient(100deg, rgba(255,255,255,0.75) 20%, #ffffff 42%, #f472b6 52%, #fbcfe8 60%, rgba(255,255,255,0.75) 82%)"
+                      style={{
+                        fontSize: 15,
+                        fontWeight: "600",
+                        color: "rgba(255, 255, 255, 0.96)",
+                        textAlign: "center",
+                        letterSpacing: 0.2,
+                        lineHeight: Platform.OS === "web" ? "22px" : 22,
+                        ...(Platform.OS === "web"
+                          ? { textShadow: "0 0 18px rgba(244, 114, 182, 0.45)" }
+                          : {}),
+                      }}
+                    />
+                  </View>
+                ) : callState.status === "idle" && thinkingIslandPhase === "thinking_expanded" ? (
+                  <View
+                    style={{
+                      flex: 1,
+                      width: "100%",
+                      height: "100%",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      paddingHorizontal: 22,
+                      gap: 10,
+                      backgroundColor: "rgba(244, 63, 94, 0.10)",
+                    }}
+                  >
+                    <RNAnimated.View style={{ transform: [{ scale: heartAnim }] }}>
+                      <Heart size={28} color="#f43f5e" fill="#f43f5e" />
+                    </RNAnimated.View>
+                    <ShinyText
+                      text={`${thinkingDisplayName} is thinking of you`}
+                      speed={1.5}
+                      color="#fda4af"
+                      shineColor="#ffffff"
+                      spread={120}
+                      style={[
+                        {
+                          fontSize: 16,
+                          fontWeight: "700",
+                          letterSpacing: 0.3,
+                          color: "#fda4af",
+                          textAlign: "center",
+                        },
+                        chatSettings?.font_family && chatSettings.font_family !== "system"
+                          ? { fontFamily: chatSettings.font_family }
+                          : {},
+                      ]}
+                    />
+                  </View>
+                ) : isHeartGlowing ? (
                   <TouchableOpacity
                     style={{
                       flex: 1,
                       flexDirection: "row",
                       alignItems: "center",
                       justifyContent: "center",
-                      gap: 8,
+                      gap: isDynamicIslandActive && thinkingOfYou?.leftText && thinkingOfYou?.rightText ? 0 : 8,
                       width: "100%",
                       height: "100%",
-                      paddingHorizontal: 14,
+                      paddingHorizontal: isDynamicIslandActive && thinkingOfYou?.leftText && thinkingOfYou?.rightText ? 10 : 14,
                     }}
                     activeOpacity={0.85}
                     onPress={() => {
@@ -3943,30 +4110,108 @@ export default function ChatScreen() {
                       }
                     }}
                   >
-                    <RNAnimated.View style={{ transform: [{ scale: heartAnim }] }}>
-                      <Heart size={18} color="#f43f5e" fill="#f43f5e" />
-                    </RNAnimated.View>
-                    <View style={{ flexShrink: 1, overflow: "hidden" }}>
-                      <ShinyText
-                        text={thinkingOfYou?.text || "Thinking of you..."}
-                        speed={1.6}
-                        color="#f43f5e"
-                        shineColor="#ffffff"
-                        spread={120}
-                        style={[
-                          {
-                            fontSize: 13,
-                            fontWeight: "700",
-                            letterSpacing: 0.2,
-                            color: "#f43f5e",
-                            whiteSpace: "nowrap",
+                    {isDynamicIslandActive && thinkingOfYou?.leftText && thinkingOfYou?.rightText ? (
+                      <>
+                        {/* Left wing: heart + name cleanly to the left of the camera hole */}
+                        <View
+                          style={{
+                            flex: 1,
+                            flexDirection: "row",
+                            alignItems: "center",
+                            justifyContent: "flex-start",
+                            gap: 5,
                             overflow: "hidden",
-                            textOverflow: "ellipsis",
-                          },
-                          chatSettings?.font_family && chatSettings.font_family !== "system" ? { fontFamily: chatSettings.font_family } : {}
-                        ]}
-                      />
-                    </View>
+                          }}
+                        >
+                          <RNAnimated.View style={{ transform: [{ scale: heartAnim }] }}>
+                            <Heart size={15} color="#f43f5e" fill="#f43f5e" />
+                          </RNAnimated.View>
+                          <Text
+                            numberOfLines={1}
+                            ellipsizeMode="tail"
+                            style={[
+                              {
+                                fontSize: 12,
+                                fontWeight: "700",
+                                color: "#fbcfe8",
+                                flexShrink: 1,
+                              },
+                              chatSettings?.font_family && chatSettings.font_family !== "system"
+                                ? { fontFamily: chatSettings.font_family }
+                                : {},
+                            ]}
+                          >
+                            {thinkingOfYou.leftText}
+                          </Text>
+                        </View>
+
+                        {/* Center dead-zone spacer for the camera punch-hole */}
+                        <View style={{ width: 42 }} />
+
+                        {/* Right wing: thinking of you cleanly to the right of the camera hole */}
+                        <View
+                          style={{
+                            flex: 1,
+                            flexDirection: "row",
+                            alignItems: "center",
+                            justifyContent: "flex-end",
+                            overflow: "hidden",
+                          }}
+                        >
+                          <ShinyText
+                            text={thinkingOfYou.rightText}
+                            speed={1.6}
+                            color="#f43f5e"
+                            shineColor="#ffffff"
+                            spread={120}
+                            style={[
+                              {
+                                fontSize: 12,
+                                fontWeight: "700",
+                                letterSpacing: 0.15,
+                                color: "#f43f5e",
+                                textAlign: "right",
+                                ...(Platform.OS === "web"
+                                  ? { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }
+                                  : {}),
+                              },
+                              chatSettings?.font_family && chatSettings.font_family !== "system"
+                                ? { fontFamily: chatSettings.font_family }
+                                : {},
+                            ]}
+                          />
+                        </View>
+                      </>
+                    ) : (
+                      <>
+                        <RNAnimated.View style={{ transform: [{ scale: heartAnim }] }}>
+                          <Heart size={18} color="#f43f5e" fill="#f43f5e" />
+                        </RNAnimated.View>
+                        <View style={{ flexShrink: 1, overflow: "hidden" }}>
+                          <ShinyText
+                            text={thinkingOfYou?.text || "Thinking of you..."}
+                            speed={1.6}
+                            color="#f43f5e"
+                            shineColor="#ffffff"
+                            spread={120}
+                            style={[
+                              {
+                                fontSize: 13,
+                                fontWeight: "700",
+                                letterSpacing: 0.2,
+                                color: "#f43f5e",
+                                ...(Platform.OS === "web"
+                                  ? { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }
+                                  : {}),
+                              },
+                              chatSettings?.font_family && chatSettings.font_family !== "system"
+                                ? { fontFamily: chatSettings.font_family }
+                                : {},
+                            ]}
+                          />
+                        </View>
+                      </>
+                    )}
                   </TouchableOpacity>
                 ) : (callState.status !== "idle" || isIslandExpanded) ? (
                   <DynamicIslandExpandedView
