@@ -1042,7 +1042,7 @@ export default function ChatScreen() {
   const triggerHeartPing = useCallback(async () => {
     if (isHeartPreparing) return;
 
-    // Phase 1 (0ms - 1500ms): Light up the heart button & gently double-blink the center pill border
+    // Phase 1 (0ms - 2400ms): Light up the heart button & gently double-blink the center pill border (600ms x 4 = 2.4s)
     setIsHeartPreparing(true);
     if (heartPrepareTimerRef.current) clearTimeout(heartPrepareTimerRef.current);
 
@@ -1050,31 +1050,31 @@ export default function ChatScreen() {
     RNAnimated.sequence([
       RNAnimated.timing(pillBorderGlowAnim, {
         toValue: 1,
-        duration: 375,
+        duration: 600,
         easing: Easing.inOut(Easing.ease),
         useNativeDriver: false,
       }),
       RNAnimated.timing(pillBorderGlowAnim, {
-        toValue: 0.12,
-        duration: 375,
+        toValue: 0.15,
+        duration: 600,
         easing: Easing.inOut(Easing.ease),
         useNativeDriver: false,
       }),
       RNAnimated.timing(pillBorderGlowAnim, {
         toValue: 1,
-        duration: 375,
+        duration: 600,
         easing: Easing.inOut(Easing.ease),
         useNativeDriver: false,
       }),
       RNAnimated.timing(pillBorderGlowAnim, {
         toValue: 0,
-        duration: 375,
+        duration: 600,
         easing: Easing.inOut(Easing.ease),
         useNativeDriver: false,
       }),
     ]).start();
 
-    // Phase 2 (after 1500ms): Trigger vibration, screen halo, pill notification, and broadcast
+    // Phase 2 (after 2400ms): Trigger vibration, screen halo, pill notification, and broadcast
     heartPrepareTimerRef.current = setTimeout(async () => {
       setIsHeartPreparing(false);
       triggerHeartbeatHaptic();
@@ -1094,15 +1094,7 @@ export default function ChatScreen() {
           },
         });
       }
-      if (id && user) {
-        await supabase.from("messages").insert({
-          chat_id: id as string,
-          sender_id: user.id,
-          content: "❤️ Sent a heart ping! Thinking of you...",
-          type: "system",
-        });
-      }
-    }, 1500);
+    }, 2400);
   }, [isHeartPreparing, pillBorderGlowAnim, activateHeartGlowAndBlink, showThinkingNotification, targetUser, name, user, myNicknameFromPartner, id]);
 
   const flatListRef = useRef<FlatList>(null);
@@ -3730,7 +3722,6 @@ export default function ChatScreen() {
         transform: [{ translateX: screenSlideAnim }],
       }}
     >
-      <AppleIntelligenceGlow visible={!!thinkingOfYou || loveGlowActive} screenRadius={screenRadius} />
       <FloatingHearts active={floatingHeartsActive} onComplete={() => setFloatingHeartsActive(false)} />
 
       <SleepyByeBlocker
@@ -3801,10 +3792,11 @@ export default function ChatScreen() {
             }}
           />
         )}
+        <AppleIntelligenceGlow visible={!!thinkingOfYou || loveGlowActive} screenRadius={screenRadius} />
         <View
           style={[
             styles.floatingHeaderWrapper,
-            { paddingTop: headerPaddingTop },
+            { paddingTop: headerPaddingTop, zIndex: 100 },
             !isDesktop && notchConfig.mode === "edge_dot" && { paddingLeft: 16 },
           ]}
         >
@@ -3817,7 +3809,7 @@ export default function ChatScreen() {
                 flexDirection: "row",
                 alignItems: isDynamicIslandActive ? "flex-start" : "center",
                 flex: 1,
-                gap: (isDynamicIslandActive && (isIslandExpanded || callState.status !== "idle" || isHeartGlowing)) ? 0 : 8,
+                gap: (isDynamicIslandActive && (isIslandExpanded || callState.status !== "idle")) ? 0 : 8,
                 opacity: searchHeaderAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
               }}
             >
@@ -3881,26 +3873,12 @@ export default function ChatScreen() {
                     backgroundColor: "#000000",
                     position: "relative",
                     zIndex: 10000,
-                    borderColor: isHeartPreparing
-                      ? pillBorderGlowAnim.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: ["rgba(255, 255, 255, 0.14)", "rgba(244, 63, 94, 0.92)"],
-                        })
-                      : isHeartGlowing
-                        ? "rgba(244, 63, 94, 0.38)"
-                        : "rgba(255, 255, 255, 0.14)",
-                    borderWidth: isHeartPreparing ? 1.5 : undefined,
-                    overflow: "hidden",
+                    borderColor: isHeartGlowing
+                      ? "rgba(244, 63, 94, 0.38)"
+                      : "rgba(255, 255, 255, 0.14)",
+                    overflow: isHeartPreparing ? "visible" : "hidden",
                     ...((isIslandExpanded || callState.status !== "idle") ? { paddingLeft: 0, paddingRight: 0 } : {}),
-                    ...(isHeartPreparing ? {
-                      shadowColor: "#f43f5e",
-                      shadowOffset: { width: 0, height: 0 },
-                      shadowOpacity: pillBorderGlowAnim.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [0, 0.75],
-                      }),
-                      shadowRadius: 14,
-                    } : Platform.OS === "web" ? {
+                    ...(Platform.OS === "web" ? {
                       backdropFilter: "none",
                       WebkitBackdropFilter: "none",
                       boxShadow: isHeartGlowing
@@ -3922,15 +3900,39 @@ export default function ChatScreen() {
                   },
                 ]}
               >
+                {isHeartPreparing && (
+                  <RNAnimated.View
+                    pointerEvents="none"
+                    style={[
+                      StyleSheet.absoluteFill,
+                      {
+                        opacity: pillBorderGlowAnim,
+                        borderRadius: isDynamicIslandActive ? baseH / 2 : 9999,
+                        borderWidth: 1.5,
+                        borderColor: "rgba(244, 114, 182, 0.78)",
+                        ...(Platform.OS === "web" ? {
+                          boxShadow: "0 0 18px rgba(244, 114, 182, 0.65), 0 0 36px rgba(244, 63, 94, 0.35), inset 0 0 12px rgba(244, 114, 182, 0.22)",
+                        } : {
+                          shadowColor: "#f472b6",
+                          shadowOffset: { width: 0, height: 0 },
+                          shadowOpacity: 0.75,
+                          shadowRadius: 16,
+                        }),
+                      },
+                    ]}
+                  />
+                )}
                 {isHeartGlowing ? (
                   <TouchableOpacity
                     style={{
                       flex: 1,
                       flexDirection: "row",
                       alignItems: "center",
+                      justifyContent: "center",
+                      gap: 8,
                       width: "100%",
                       height: "100%",
-                      paddingHorizontal: 12,
+                      paddingHorizontal: 14,
                     }}
                     activeOpacity={0.85}
                     onPress={() => {
@@ -3941,36 +3943,10 @@ export default function ChatScreen() {
                       }
                     }}
                   >
-                    {/* Left Flank: Pulsing Heart nestled comfortably near the camera */}
-                    <View
-                      style={{
-                        flex: 1,
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "flex-end",
-                        paddingRight: 8,
-                      }}
-                    >
-                      <RNAnimated.View style={{ transform: [{ scale: heartAnim }] }}>
-                        <Heart size={18} color="#f43f5e" fill="#f43f5e" />
-                      </RNAnimated.View>
-                    </View>
-
-                    {/* Snug 16px camera clearance dead-zone (clean frame without giant void) */}
-                    <View style={{ width: 16, height: "100%" }} pointerEvents="none" />
-
-                    {/* Right Flank: Shiny Text starting cleanly right past the camera */}
-                    <View
-                      style={{
-                        flex: 1,
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "flex-start",
-                        paddingLeft: 8,
-                        paddingRight: 6,
-                        overflow: "hidden",
-                      }}
-                    >
+                    <RNAnimated.View style={{ transform: [{ scale: heartAnim }] }}>
+                      <Heart size={18} color="#f43f5e" fill="#f43f5e" />
+                    </RNAnimated.View>
+                    <View style={{ flexShrink: 1, overflow: "hidden" }}>
                       <ShinyText
                         text={thinkingOfYou?.text || "Thinking of you..."}
                         speed={1.6}
