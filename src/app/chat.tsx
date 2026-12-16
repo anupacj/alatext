@@ -400,12 +400,12 @@ export default function ChatScreen() {
     let target = 0;
     if (callState.status !== "idle") {
       target = 2; // Full expansion for active calling/ringing
-    } else if (isIslandExpanded || thinkingIslandPhase === "reveal" || thinkingIslandPhase === "thinking_expanded") {
+    } else if (isIslandExpanded || thinkingIslandPhase === "reveal") {
       target = 2; // Full expansion for interactive card or Thinking of You reveal
     } else if (thinkingIslandPhase === "collapse") {
       target = 0; // Brief return to normal pill before re-expanding
-    } else if (isHeartGlowing) {
-      target = 1; // Keep side pills visible so the lit heart icon remains visible
+    } else if (isHeartGlowing || thinkingIslandPhase === "thinking_expanded") {
+      target = 1; // Horizontal pill height (stays rock solid baseH)
     } else if (audioState.isPlaying || isTyping) {
       target = 1; // Active morph (stays rock solid baseH)
     } else {
@@ -1077,11 +1077,16 @@ export default function ChatScreen() {
         setThinkingIslandPhase("collapse");
       }, 3400);
 
-      // Phase 3 -> re-expand with heartbeat vibration & pink Apple Intelligence glow
+      // Phase 3 -> re-expand horizontally as the Thinking of You pill with heartbeat vibration & pink Apple Intelligence glow
       const reExpandTimer = setTimeout(() => {
         setThinkingIslandPhase("thinking_expanded");
         triggerHeartbeatHaptic();
         activateHeartGlowAndBlink();
+        showThinkingNotification(
+          `${displayName || "Someone"} is thinking of you`,
+          { leftText: displayName || "Someone", rightText: "thinking of you" },
+          2800
+        );
       }, 3820);
 
       // End Phase 3 -> collapse back to normal
@@ -1092,7 +1097,7 @@ export default function ChatScreen() {
 
       thinkingSequenceTimersRef.current = [collapseTimer, reExpandTimer, endTimer];
     },
-    [clearThinkingSequence, activateHeartGlowAndBlink]
+    [clearThinkingSequence, activateHeartGlowAndBlink, showThinkingNotification]
   );
 
   const runHeartPingPrepareAndSequence = useCallback(
@@ -3945,15 +3950,15 @@ export default function ChatScreen() {
                   styles.headerPill,
                   styles.headerProfilePill,
                   headerGlassStyle,
-                  (isDynamicIslandActive || isHeartGlowing || isHeartPreparing || thinkingIslandPhase === "reveal" || thinkingIslandPhase === "thinking_expanded") && {
+                  (isDynamicIslandActive || isHeartGlowing || isHeartPreparing || thinkingIslandPhase === "reveal") && {
                     backgroundColor: "#000000",
                     position: "relative",
                     zIndex: 10000,
-                    borderColor: (isHeartGlowing || thinkingIslandPhase === "reveal" || thinkingIslandPhase === "thinking_expanded")
+                    borderColor: (isHeartGlowing || thinkingIslandPhase === "reveal")
                       ? "rgba(244, 63, 94, 0.38)"
                       : "rgba(255, 255, 255, 0.14)",
                     overflow: isHeartPreparing ? "visible" : "hidden",
-                    ...((isIslandExpanded || callState.status !== "idle" || thinkingIslandPhase === "reveal" || thinkingIslandPhase === "thinking_expanded") ? { paddingLeft: 0, paddingRight: 0 } : {}),
+                    ...((isIslandExpanded || callState.status !== "idle" || thinkingIslandPhase === "reveal") ? { paddingLeft: 0, paddingRight: 0 } : {}),
                     ...(Platform.OS === "web" ? {
                       backdropFilter: "none",
                       WebkitBackdropFilter: "none",
@@ -4008,7 +4013,7 @@ export default function ChatScreen() {
                       justifyContent: "center",
                       paddingHorizontal: 22,
                       paddingVertical: 14,
-                      backgroundColor: "rgba(244, 114, 182, 0.08)",
+                      backgroundColor: "#000000",
                     }}
                   >
                     <View
@@ -4051,42 +4056,6 @@ export default function ChatScreen() {
                           ? { textShadow: "0 0 18px rgba(244, 114, 182, 0.45)" }
                           : {}),
                       }}
-                    />
-                  </View>
-                ) : callState.status === "idle" && thinkingIslandPhase === "thinking_expanded" ? (
-                  <View
-                    style={{
-                      flex: 1,
-                      width: "100%",
-                      height: "100%",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      paddingHorizontal: 22,
-                      gap: 10,
-                      backgroundColor: "rgba(244, 63, 94, 0.10)",
-                    }}
-                  >
-                    <RNAnimated.View style={{ transform: [{ scale: heartAnim }] }}>
-                      <Heart size={28} color="#f43f5e" fill="#f43f5e" />
-                    </RNAnimated.View>
-                    <ShinyText
-                      text={`${thinkingDisplayName} is thinking of you`}
-                      speed={1.5}
-                      color="#fda4af"
-                      shineColor="#ffffff"
-                      spread={120}
-                      style={[
-                        {
-                          fontSize: 16,
-                          fontWeight: "700",
-                          letterSpacing: 0.3,
-                          color: "#fda4af",
-                          textAlign: "center",
-                        },
-                        chatSettings?.font_family && chatSettings.font_family !== "system"
-                          ? { fontFamily: chatSettings.font_family }
-                          : {},
-                      ]}
                     />
                   </View>
                 ) : isHeartGlowing ? (
