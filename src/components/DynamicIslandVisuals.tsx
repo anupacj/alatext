@@ -734,10 +734,7 @@ export function DynamicIslandExpandedView({
           <View style={visualStyles.coupleActionsRow}>
             <TouchableOpacity
               style={visualStyles.actionTrioBtn}
-              onPress={() => {
-                triggerHeartbeatHaptic();
-                onHeartPing();
-              }}
+              onPress={onHeartPing}
               activeOpacity={0.8}
             >
               <Heart size={12} color="#f43f5e" fill="#f43f5e" />

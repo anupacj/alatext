@@ -344,12 +344,15 @@ export default function ChatScreen() {
   const [viewerToast, setViewerToast] = useState<string | null>(null);
   const [customAlert, setCustomAlert] = useState<any>(null);
   const [pingVisible, setPingVisible] = useState(false);
+  const [isHeartPreparing, setIsHeartPreparing] = useState(false);
   const [isHeartGlowing, setIsHeartGlowing] = useState(false);
   const [thinkingOfYou, setThinkingOfYou] = useState<{ text: string } | null>(null);
   const [loveGlowActive, setLoveGlowActive] = useState(false);
   const [floatingHeartsActive, setFloatingHeartsActive] = useState(false);
   const heartAnim = useRef(new RNAnimated.Value(1)).current;
+  const pillBorderGlowAnim = useRef(new RNAnimated.Value(0)).current;
   const thinkingAnim = useRef(new RNAnimated.Value(0)).current;
+  const heartPrepareTimerRef = useRef<any>(null);
   const heartTimerRef = useRef<any>(null);
   const thinkingTimerRef = useRef<any>(null);
   const loveGlowTimerRef = useRef<any>(null);
@@ -396,7 +399,7 @@ export default function ChatScreen() {
     } else if (isIslandExpanded) {
       target = 2; // Full expansion for interactive Couple Compass & Distance Radar card
     } else if (isHeartGlowing) {
-      target = 1.4; // Elongate horizontally for Thinking of You
+      target = 1; // Keep side pills visible so the lit heart icon remains visible
     } else if (audioState.isPlaying || isTyping) {
       target = 1; // Active morph (stays rock solid baseH)
     } else {
@@ -1037,32 +1040,70 @@ export default function ChatScreen() {
   }, [thinkingAnim]);
 
   const triggerHeartPing = useCallback(async () => {
-    triggerHeartbeatHaptic();
-    activateHeartGlowAndBlink();
-    const partnerName = targetUser?.nickname || targetUser?.username || name;
-    showThinkingNotification(partnerName ? `Thinking of ${partnerName}...` : "Thinking of you...");
+    if (isHeartPreparing) return;
 
-    const senderName = user?.user_metadata?.username || myNicknameFromPartner || "Someone";
-    if (typingChannelRef.current) {
-      typingChannelRef.current.send({
-        type: "broadcast",
-        event: "ping",
-        payload: {
-          sender_id: user?.id,
-          sender_name: senderName,
-          text: senderName ? `${senderName} is thinking of you...` : "Thinking of you...",
-        },
-      });
-    }
-    if (id && user) {
-      await supabase.from("messages").insert({
-        chat_id: id as string,
-        sender_id: user.id,
-        content: "❤️ Sent a heart ping! Thinking of you...",
-        type: "system",
-      });
-    }
-  }, [activateHeartGlowAndBlink, showThinkingNotification, targetUser, name, user, myNicknameFromPartner, id]);
+    // Phase 1 (0ms - 1500ms): Light up the heart button & gently double-blink the center pill border
+    setIsHeartPreparing(true);
+    if (heartPrepareTimerRef.current) clearTimeout(heartPrepareTimerRef.current);
+
+    pillBorderGlowAnim.setValue(0);
+    RNAnimated.sequence([
+      RNAnimated.timing(pillBorderGlowAnim, {
+        toValue: 1,
+        duration: 375,
+        easing: Easing.inOut(Easing.ease),
+        useNativeDriver: false,
+      }),
+      RNAnimated.timing(pillBorderGlowAnim, {
+        toValue: 0.12,
+        duration: 375,
+        easing: Easing.inOut(Easing.ease),
+        useNativeDriver: false,
+      }),
+      RNAnimated.timing(pillBorderGlowAnim, {
+        toValue: 1,
+        duration: 375,
+        easing: Easing.inOut(Easing.ease),
+        useNativeDriver: false,
+      }),
+      RNAnimated.timing(pillBorderGlowAnim, {
+        toValue: 0,
+        duration: 375,
+        easing: Easing.inOut(Easing.ease),
+        useNativeDriver: false,
+      }),
+    ]).start();
+
+    // Phase 2 (after 1500ms): Trigger vibration, screen halo, pill notification, and broadcast
+    heartPrepareTimerRef.current = setTimeout(async () => {
+      setIsHeartPreparing(false);
+      triggerHeartbeatHaptic();
+      activateHeartGlowAndBlink();
+      const partnerName = targetUser?.nickname || targetUser?.username || name;
+      showThinkingNotification(partnerName ? `Thinking of ${partnerName}...` : "Thinking of you...");
+
+      const senderName = user?.user_metadata?.username || myNicknameFromPartner || "Someone";
+      if (typingChannelRef.current) {
+        typingChannelRef.current.send({
+          type: "broadcast",
+          event: "ping",
+          payload: {
+            sender_id: user?.id,
+            sender_name: senderName,
+            text: senderName ? `${senderName} is thinking of you...` : "Thinking of you...",
+          },
+        });
+      }
+      if (id && user) {
+        await supabase.from("messages").insert({
+          chat_id: id as string,
+          sender_id: user.id,
+          content: "❤️ Sent a heart ping! Thinking of you...",
+          type: "system",
+        });
+      }
+    }, 1500);
+  }, [isHeartPreparing, pillBorderGlowAnim, activateHeartGlowAndBlink, showThinkingNotification, targetUser, name, user, myNicknameFromPartner, id]);
 
   const flatListRef = useRef<FlatList>(null);
   const chatBlurTargetRef = useRef<View | null>(null);
@@ -2322,8 +2363,10 @@ export default function ChatScreen() {
       try { supabase.removeChannel(profChannel); } catch (e) {}
       try { supabase.removeChannel(settingsChannel); } catch (e) {}
       try { supabase.removeChannel(chatChannel); } catch (e) {}
+      if (heartPrepareTimerRef.current) clearTimeout(heartPrepareTimerRef.current);
       if (heartTimerRef.current) clearTimeout(heartTimerRef.current);
       if (thinkingTimerRef.current) clearTimeout(thinkingTimerRef.current);
+      setIsHeartPreparing(false);
       setIsHeartGlowing(false);
       setThinkingOfYou(null);
     };
@@ -3834,16 +3877,30 @@ export default function ChatScreen() {
                   styles.headerPill,
                   styles.headerProfilePill,
                   headerGlassStyle,
-                  (isDynamicIslandActive || isHeartGlowing) && {
+                  (isDynamicIslandActive || isHeartGlowing || isHeartPreparing) && {
                     backgroundColor: "#000000",
                     position: "relative",
                     zIndex: 10000,
-                    borderColor: isHeartGlowing
-                      ? "rgba(244, 63, 94, 0.38)"
-                      : "rgba(255, 255, 255, 0.14)",
+                    borderColor: isHeartPreparing
+                      ? pillBorderGlowAnim.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: ["rgba(255, 255, 255, 0.14)", "rgba(244, 63, 94, 0.92)"],
+                        })
+                      : isHeartGlowing
+                        ? "rgba(244, 63, 94, 0.38)"
+                        : "rgba(255, 255, 255, 0.14)",
+                    borderWidth: isHeartPreparing ? 1.5 : undefined,
                     overflow: "hidden",
                     ...((isIslandExpanded || callState.status !== "idle") ? { paddingLeft: 0, paddingRight: 0 } : {}),
-                    ...(Platform.OS === "web" ? {
+                    ...(isHeartPreparing ? {
+                      shadowColor: "#f43f5e",
+                      shadowOffset: { width: 0, height: 0 },
+                      shadowOpacity: pillBorderGlowAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0, 0.75],
+                      }),
+                      shadowRadius: 14,
+                    } : Platform.OS === "web" ? {
                       backdropFilter: "none",
                       WebkitBackdropFilter: "none",
                       boxShadow: isHeartGlowing
@@ -4096,7 +4153,7 @@ export default function ChatScreen() {
                     <TouchableOpacity
                       style={[
                         styles.floatingIconBtn,
-                        isHeartGlowing && {
+                        (isHeartPreparing || isHeartGlowing) && {
                           backgroundColor: "rgba(244, 63, 94, 0.25)",
                           borderRadius: 9999,
                           shadowColor: "#f43f5e",
@@ -4123,7 +4180,7 @@ export default function ChatScreen() {
                         <Heart
                           size={20}
                           color="#f43f5e"
-                          fill={isHeartGlowing || chatSettings?.anniversary_date ? "#f43f5e" : (theme.id === "pink" ? "#f472b6" : "rgba(244, 63, 94, 0.35)")}
+                          fill={(isHeartPreparing || isHeartGlowing || chatSettings?.anniversary_date) ? "#f43f5e" : (theme.id === "pink" ? "#f472b6" : "rgba(244, 63, 94, 0.35)")}
                         />
                       </RNAnimated.View>
                     </TouchableOpacity>
