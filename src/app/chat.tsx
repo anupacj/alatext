@@ -456,13 +456,15 @@ export default function ChatScreen() {
       }
     : {};
 
-  // Right pill collapses width to 0 when island expands so center island is 100% symmetrical
+  // Right pill collapses width to 0 when island expands so center island is 100% symmetrical;
+  // during isHeartGlowing (1:1 chat), it shrinks to a solo heart circle matching left pill width
   const rightPillBaseWidth = isGroup ? effectivePillHeight : 86;
+  const rightPillActiveWidth = isHeartGlowing && !isGroup ? effectivePillHeight : rightPillBaseWidth;
   const rightPillAnimatedStyle = isDynamicIslandActive
     ? {
         width: islandAnim.interpolate({
           inputRange: [0, 1, 1.4, 2, 2.35],
-          outputRange: [rightPillBaseWidth, rightPillBaseWidth, 0, 0, 0],
+          outputRange: [rightPillBaseWidth, rightPillActiveWidth, 0, 0, 0],
         }),
         overflow: "hidden" as any,
         transform: [
@@ -4084,7 +4086,7 @@ export default function ChatScreen() {
                         {/* Left wing: heart + "Thinking" hugging the left side of the camera hole */}
                         <View
                           style={{
-                            flex: isGroup ? 1 : 1.55,
+                            flex: 1,
                             flexDirection: "row",
                             alignItems: "center",
                             justifyContent: "flex-end",
@@ -4334,6 +4336,9 @@ export default function ChatScreen() {
                   isDynamicIslandActive && {
                     height: effectivePillHeight,
                     borderRadius: effectivePillHeight / 2,
+                    ...(isHeartGlowing && !isGroup
+                      ? { width: effectivePillHeight, paddingHorizontal: 0, justifyContent: "center" }
+                      : {}),
                   },
                   { overflow: "hidden" },
                 ]}>
@@ -4371,14 +4376,16 @@ export default function ChatScreen() {
                     </TouchableOpacity>
                   )}
 
-                  <TouchableOpacity
-                    style={styles.floatingIconBtn}
-                    onPress={() => (moreMenuVisible ? closeMoreMenu() : openMoreMenu())}
-                    activeOpacity={0.7}
-                    accessibilityLabel="More options"
-                  >
-                    <MoreVertical size={20} color={headerIconColor} />
-                  </TouchableOpacity>
+                  {!(isHeartGlowing && !isGroup) && (
+                    <TouchableOpacity
+                      style={styles.floatingIconBtn}
+                      onPress={() => (moreMenuVisible ? closeMoreMenu() : openMoreMenu())}
+                      activeOpacity={0.7}
+                      accessibilityLabel="More options"
+                    >
+                      <MoreVertical size={20} color={headerIconColor} />
+                    </TouchableOpacity>
+                  )}
                 </View>
               </RNAnimated.View>
             </RNAnimated.View>
