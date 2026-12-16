@@ -1091,10 +1091,15 @@ export default function ChatScreen() {
         );
       }, 3820);
 
-      // End Phase 3 -> collapse back to normal
+      // End Phase 3 -> collapse back to normal cleanly together with glow
       const endTimer = setTimeout(() => {
+        if (thinkingTimerRef.current) {
+          clearTimeout(thinkingTimerRef.current);
+          thinkingTimerRef.current = null;
+        }
         setThinkingIslandPhase(null);
         setIsHeartGlowing(false);
+        setThinkingOfYou(null);
       }, 6620);
 
       thinkingSequenceTimersRef.current = [collapseTimer, reExpandTimer, endTimer];
