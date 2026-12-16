@@ -4084,7 +4084,7 @@ export default function ChatScreen() {
                         {/* Left wing: heart + "Thinking" hugging the left side of the camera hole */}
                         <View
                           style={{
-                            flex: isGroup ? 1 : 1.45,
+                            flex: isGroup ? 1 : 1.55,
                             flexDirection: "row",
                             alignItems: "center",
                             justifyContent: "flex-end",
@@ -4121,7 +4121,7 @@ export default function ChatScreen() {
                         </View>
 
                         {/* Center dead-zone spacer aligned to the camera punch-hole */}
-                        <View style={{ width: 34 }} />
+                        <View style={{ width: 46 }} />
 
                         {/* Right wing: "of you" hugging the right side of the camera hole */}
                         <View
@@ -4131,7 +4131,7 @@ export default function ChatScreen() {
                             alignItems: "center",
                             justifyContent: "flex-start",
                             overflow: "hidden",
-                            paddingLeft: 6,
+                            paddingLeft: 8,
                           }}
                         >
                           <ShinyText
