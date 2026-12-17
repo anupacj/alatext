@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useMemo, useState } from "react";
 import { View, Text, StyleSheet, Animated, Easing, Platform, TouchableOpacity, Image, PanResponder, NativeModules } from "react-native";
-import { User, Heart, ChevronLeft, MoreVertical, Volume2, Phone, Video, PhoneOff, Mic, MicOff, VideoOff, ChevronUp, Sparkles, Info, Compass, MapPin, RotateCcw, Navigation, Lock, ArrowUpRight } from "lucide-react-native";
+import { User, Heart, ChevronLeft, MoreVertical, Volume2, Phone, Video, PhoneOff, Mic, MicOff, VideoOff, ChevronUp, Sparkles, Info, Compass, MapPin, RotateCcw, Navigation, Lock, ArrowUpRight, Battery, Smile } from "lucide-react-native";
 import { BlurView } from "expo-blur";
 import { NotchConfig, DynamicIslandAudioEvent } from "../utils/notchConfig";
 import { formatCoupleDistance, formatDataAge } from "../utils/coupleRadar";
@@ -367,14 +367,14 @@ export function DynamicIslandExpandedView({
 
   const [deviceTime, setDeviceTime] = useState(() => {
     const d = new Date();
-    return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   });
   const [batteryPct, setBatteryPct] = useState<number | null>(null);
 
   useEffect(() => {
     const updateTime = () => {
       const d = new Date();
-      setDeviceTime(d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+      setDeviceTime(d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
     };
     const interval = setInterval(updateTime, 10000);
 
@@ -532,14 +532,16 @@ export function DynamicIslandExpandedView({
 
         {/* Top-Right Cluster: Clean Device Time & Battery % near Collapse Chevron */}
         <View style={visualStyles.headerStatusCluster}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginRight: 6 }}>
-            <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(255,255,255,0.85)", fontFamily: "Josefin Sans" }}>
-              {deviceTime}
-            </Text>
+          <View style={visualStyles.statusMetaPill}>
+            <Text style={visualStyles.statusTimeText}>{deviceTime}</Text>
             {batteryPct !== null && (
-              <Text style={{ fontSize: 11, fontWeight: "700", color: "#10b981", fontFamily: "Josefin Sans" }}>
-                {batteryPct}%
-              </Text>
+              <>
+                <View style={visualStyles.statusDotSep} />
+                <Battery size={11} strokeWidth={1.75} color={batteryPct <= 20 ? "#fb7185" : "#34d399"} />
+                <Text style={[visualStyles.statusBatteryText, { color: batteryPct <= 20 ? "#fb7185" : "#34d399" }]}>
+                  {batteryPct}%
+                </Text>
+              </>
             )}
           </View>
           <TouchableOpacity
@@ -688,9 +690,8 @@ export function DynamicIslandExpandedView({
       ) : (
         /* Minimal Apple Capsule Deck */
         <>
-          {/* Middle Row: Partner Mood (left) + Distance to Partner (right) */}
+          {/* Middle Row: Balanced 2-column Mood (left) + Distance (right) */}
           <View style={visualStyles.middleInfoRow}>
-            {/* Mood on Left */}
             <View style={visualStyles.middleMoodCol}>
               {partnerMood && isMoodActive(partnerMood) ? (
                 <View style={visualStyles.partnerMoodBadge}>
@@ -705,24 +706,23 @@ export function DynamicIslandExpandedView({
                   onPress={onOpenMoodPicker}
                   activeOpacity={0.75}
                 >
-                  <Sparkles size={10} color="#f43f5e" />
+                  <Smile size={12} strokeWidth={1.6} color="rgba(255,255,255,0.7)" />
                   <Text style={visualStyles.myMoodSmallBtnText} numberOfLines={1}>
                     {myMood && isMoodActive(myMood)
                       ? `${myMood.emoji} ${myMood.text}`
-                      : "+ Set 6h Mood"}
+                      : "Set 6h mood"}
                   </Text>
                 </TouchableOpacity>
               )}
             </View>
 
-            {/* Distance on Right */}
             <TouchableOpacity
               style={visualStyles.middleDistanceCol}
               onPress={onRefreshRadar}
               activeOpacity={0.75}
             >
               <Animated.View style={{ transform: [{ rotate: spinInterpolation }] }}>
-                <ArrowUpRight size={11} color="#f43f5e" />
+                <ArrowUpRight size={12} strokeWidth={1.75} color="#f43f5e" />
               </Animated.View>
               <Text style={visualStyles.middleDistanceText} numberOfLines={1}>
                 {formatCoupleDistance(radarDistanceKm)}
@@ -730,10 +730,10 @@ export function DynamicIslandExpandedView({
             </TouchableOpacity>
           </View>
 
-          {/* Bottom Actions: 3 equal-width buttons (Thinking of you, Vault, Profile) */}
+          {/* Bottom Actions: Balanced widths + nested capsule radii */}
           <View style={visualStyles.coupleActionsRow}>
             <TouchableOpacity
-              style={visualStyles.actionTrioBtn}
+              style={[visualStyles.actionTrioBtn, { flex: 1.45 }]}
               onPress={onHeartPing}
               activeOpacity={0.8}
             >
@@ -748,7 +748,7 @@ export function DynamicIslandExpandedView({
               onPress={onOpenVault}
               activeOpacity={0.8}
             >
-              <Lock size={12} color="#a855f7" />
+              <Lock size={12} strokeWidth={1.6} color="#a855f7" />
               <Text style={visualStyles.actionTrioBtnText} numberOfLines={1}>
                 Vault
               </Text>
@@ -759,7 +759,7 @@ export function DynamicIslandExpandedView({
               onPress={onOpenChatInfo}
               activeOpacity={0.8}
             >
-              <User size={12} color="#ffffff" />
+              <User size={12} strokeWidth={1.6} color="#ffffff" />
               <Text style={visualStyles.actionTrioBtnText} numberOfLines={1}>
                 Profile
               </Text>
@@ -1105,9 +1105,9 @@ const visualStyles = StyleSheet.create({
     width: "100%",
     height: "100%",
     backgroundColor: "#000000",
-    paddingHorizontal: 14,
-    paddingTop: 12,
-    paddingBottom: 12,
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 10,
     justifyContent: "space-between",
   },
   expandedTopRow: {
@@ -1173,6 +1173,36 @@ const visualStyles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
   },
+  statusMetaPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    backgroundColor: "rgba(255, 255, 255, 0.06)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.08)",
+  },
+  statusTimeText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: "rgba(255, 255, 255, 0.85)",
+    fontFamily: "Josefin Sans",
+    fontVariant: ["tabular-nums"],
+  },
+  statusDotSep: {
+    width: 2,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: "rgba(255, 255, 255, 0.3)",
+  },
+  statusBatteryText: {
+    fontSize: 11,
+    fontWeight: "600",
+    fontFamily: "Josefin Sans",
+    fontVariant: ["tabular-nums"],
+  },
   headerStatusText: {
     color: "rgba(255, 255, 255, 0.55)",
     fontSize: 10,
@@ -1183,22 +1213,22 @@ const visualStyles = StyleSheet.create({
   middleInfoRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
     gap: 8,
-    marginVertical: 4,
   },
   middleMoodCol: {
-    flex: 1.1,
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
   },
   partnerMoodBadge: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 10,
+    justifyContent: "center",
+    gap: 5,
+    height: 30,
+    paddingHorizontal: 10,
+    borderRadius: 12,
     backgroundColor: "rgba(244, 63, 94, 0.12)",
     borderWidth: 1,
     borderColor: "rgba(244, 63, 94, 0.22)",
@@ -1208,45 +1238,49 @@ const visualStyles = StyleSheet.create({
   },
   partnerMoodText: {
     color: "#ffffff",
-    fontSize: 10,
+    fontSize: 10.5,
     fontWeight: "600",
     fontFamily: "Josefin Sans",
     flexShrink: 1,
   },
   myMoodSmallBtn: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 10,
+    justifyContent: "center",
+    gap: 5,
+    height: 30,
+    paddingHorizontal: 10,
+    borderRadius: 12,
     backgroundColor: "rgba(255, 255, 255, 0.06)",
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.1)",
+    borderColor: "rgba(255, 255, 255, 0.08)",
   },
   myMoodSmallBtnText: {
-    color: "rgba(255, 255, 255, 0.75)",
-    fontSize: 9.5,
-    fontWeight: "600",
+    color: "rgba(255, 255, 255, 0.8)",
+    fontSize: 10.5,
+    fontWeight: "500",
     fontFamily: "Josefin Sans",
   },
   middleDistanceCol: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 3.5,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 10,
+    justifyContent: "center",
+    gap: 5,
+    height: 30,
+    paddingHorizontal: 10,
+    borderRadius: 12,
     backgroundColor: "rgba(255, 255, 255, 0.06)",
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.1)",
-    alignSelf: "center",
+    borderColor: "rgba(255, 255, 255, 0.08)",
   },
   middleDistanceText: {
     color: "rgba(255, 255, 255, 0.85)",
-    fontSize: 10,
-    fontWeight: "600",
+    fontSize: 10.5,
+    fontWeight: "500",
     fontFamily: "Josefin Sans",
+    fontVariant: ["tabular-nums"],
   },
   avatarImg: {
     width: 36,
@@ -1256,28 +1290,24 @@ const visualStyles = StyleSheet.create({
   coupleActionsRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
     gap: 6,
-    paddingTop: 6,
-    borderTopWidth: 1,
-    borderTopColor: "rgba(255, 255, 255, 0.08)",
   },
   actionTrioBtn: {
     flex: 1,
+    height: 34,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 4.5,
-    paddingVertical: 6,
-    paddingHorizontal: 4,
-    borderRadius: 12,
-    backgroundColor: "rgba(255, 255, 255, 0.07)",
+    gap: 5,
+    paddingHorizontal: 8,
+    borderRadius: 16,
+    backgroundColor: "rgba(255, 255, 255, 0.08)",
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.12)",
+    borderColor: "rgba(255, 255, 255, 0.1)",
   },
   actionTrioBtnText: {
-    color: "rgba(255, 255, 255, 0.9)",
-    fontSize: 10.5,
+    color: "rgba(255, 255, 255, 0.92)",
+    fontSize: 11,
     fontWeight: "600",
     fontFamily: "Josefin Sans",
   },

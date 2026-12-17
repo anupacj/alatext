@@ -497,7 +497,7 @@ export default function ChatScreen() {
 
   const baseH = effectivePillHeight;
   const isVideoConnected = callState.status === "connected" && callState.callType === "video";
-  const expandedH = isVideoConnected ? 255 : (callState.status !== "idle" ? 178 : 158);
+  const expandedH = isVideoConnected ? 255 : (callState.status !== "idle" ? 178 : 142);
   const dynamicBorderRadius = notchConfig.islandBorderRadius || 32;
 
   const centerIslandAnimatedStyle = isDynamicIslandActive
