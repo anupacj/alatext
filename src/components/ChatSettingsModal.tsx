@@ -1643,81 +1643,7 @@ export default function ChatSettingsModal({
           </View>
         )}
 
-        {/* 2. WALLPAPER CAROUSEL FOR SELECTED GROUP */}
-        <View style={{ marginBottom: 16 }}>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8, paddingHorizontal: 2 }}>
-            <Text style={{ color: theme.textMuted, fontSize: 12, fontWeight: "500", fontVariant: ["tabular-nums"] }}>
-              {activeGroup.name} · {activeGroup.slots?.length || 0}
-            </Text>
-            {isDesktop && (
-              <TouchableOpacity
-                style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
-                onPress={() => handleAddNewSlotToGroup(activeGroup.id)}
-              >
-                <Plus size={14} strokeWidth={1.5} color={theme.accent || "#5865F2"} />
-                <Text style={{ color: theme.accent || "#5865F2", fontSize: 12, fontWeight: "600" }}>Empty slot</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 6 }}>
-            {(activeGroup.slots || []).map((slot, idx) => {
-              const isSelected = slot.id === selectedSlotId;
-              const isActive = slot.id === deck.activeSlotId;
-              const slotColors = getSmartBubbleColors(slot);
-
-              return (
-                <TouchableOpacity
-                  key={slot.id}
-                  style={[
-                    styles.deckSlotCard,
-                    isSelected && styles.deckSlotCardSelected,
-                    isActive && styles.deckSlotCardActive,
-                  ]}
-                  onPress={() => handleSetActiveSlot(slot.id)}
-                  activeOpacity={0.8}
-                >
-                  {slot.url ? (
-                    <Image source={{ uri: slot.url }} style={styles.deckSlotThumb} />
-                  ) : (
-                    <View style={styles.deckSlotThumbEmpty}>
-                      <ImageIcon size={24} color={theme.textMuted} />
-                    </View>
-                  )}
-
-                  {/* Top status badges */}
-                  <View style={styles.deckSlotHeader}>
-                    <Text style={[styles.deckSlotNumber, { fontVariant: ["tabular-nums"] }]}>#{idx + 1}</Text>
-                    {isActive && (
-                      <View style={styles.activeDotBadge}>
-                        <View style={styles.activeDot} />
-                        <Text style={styles.activeDotText}>Active</Text>
-                      </View>
-                    )}
-                  </View>
-
-                  {/* Smart Bubble Colors Indicator */}
-                  <View style={styles.deckSlotColorDots}>
-                    <View style={[styles.deckSlotColorDot, { backgroundColor: slotColors.sent }]} />
-                    <View style={[styles.deckSlotColorDot, { backgroundColor: slotColors.received }]} />
-                  </View>
-
-                  {/* Bottom slot name & mood pill */}
-                  <View style={styles.deckSlotFooter}>
-                    <Text style={styles.deckSlotName} numberOfLines={1}>{getDisplaySlotName(slot.name, idx)}</Text>
-                    {slot.mood && slot.mood !== "none" && (
-                      <Text style={styles.deckSlotMoodTag}>
-                        {slot.mood === "love" ? "Love" : slot.mood === "night" ? "Night" : "Day"}
-                      </Text>
-                    )}
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        </View>
-
-        {/* 3. SELECTED WALLPAPER CUSTOMIZATION BOX */}
+        {/* 2. SELECTED WALLPAPER CUSTOMIZATION BOX (ABOVE GALLERY) */}
         <View style={styles.slotCustomizerBox}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 12 }}>
             <Text style={[styles.slotNumberTitle, { color: theme.text, flex: 1 }]} numberOfLines={1}>
@@ -1924,6 +1850,80 @@ export default function ChatSettingsModal({
               </View>
             </View>
           )}
+        </View>
+
+        {/* 3. WALLPAPER GALLERY GRID FOR SELECTED GROUP (VERTICAL SCROLL) */}
+        <View style={{ marginBottom: 16 }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 10, paddingHorizontal: 2 }}>
+            <Text style={{ color: theme.textMuted, fontSize: 12, fontWeight: "500", fontVariant: ["tabular-nums"] }}>
+              {activeGroup.name} · {activeGroup.slots?.length || 0}
+            </Text>
+            {isDesktop && (
+              <TouchableOpacity
+                style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
+                onPress={() => handleAddNewSlotToGroup(activeGroup.id)}
+              >
+                <Plus size={14} strokeWidth={1.5} color={theme.accent || "#5865F2"} />
+                <Text style={{ color: theme.accent || "#5865F2", fontSize: 12, fontWeight: "600" }}>Empty slot</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {(activeGroup.slots || []).map((slot, idx) => {
+              const isSelected = slot.id === selectedSlotId;
+              const isActive = slot.id === deck.activeSlotId;
+              const slotColors = getSmartBubbleColors(slot);
+
+              return (
+                <TouchableOpacity
+                  key={slot.id}
+                  style={[
+                    styles.deckSlotCard,
+                    isSelected && styles.deckSlotCardSelected,
+                    isActive && styles.deckSlotCardActive,
+                  ]}
+                  onPress={() => handleSetActiveSlot(slot.id)}
+                  activeOpacity={0.8}
+                >
+                  {slot.url ? (
+                    <Image source={{ uri: slot.url }} style={styles.deckSlotThumb} />
+                  ) : (
+                    <View style={styles.deckSlotThumbEmpty}>
+                      <ImageIcon size={24} color={theme.textMuted} />
+                    </View>
+                  )}
+
+                  {/* Top status badges */}
+                  <View style={styles.deckSlotHeader}>
+                    <Text style={[styles.deckSlotNumber, { fontVariant: ["tabular-nums"] }]}>#{idx + 1}</Text>
+                    {isActive && (
+                      <View style={styles.activeDotBadge}>
+                        <View style={styles.activeDot} />
+                        <Text style={styles.activeDotText}>Active</Text>
+                      </View>
+                    )}
+                  </View>
+
+                  {/* Smart Bubble Colors Indicator */}
+                  <View style={styles.deckSlotColorDots}>
+                    <View style={[styles.deckSlotColorDot, { backgroundColor: slotColors.sent }]} />
+                    <View style={[styles.deckSlotColorDot, { backgroundColor: slotColors.received }]} />
+                  </View>
+
+                  {/* Bottom slot name & mood pill */}
+                  <View style={styles.deckSlotFooter}>
+                    <Text style={styles.deckSlotName} numberOfLines={1}>{getDisplaySlotName(slot.name, idx)}</Text>
+                    {slot.mood && slot.mood !== "none" && (
+                      <Text style={styles.deckSlotMoodTag}>
+                        {slot.mood === "love" ? "Love" : slot.mood === "night" ? "Night" : "Day"}
+                      </Text>
+                    )}
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
 
         {/* Session Auto-Rotate & Auto-Mood Automation */}
@@ -3164,12 +3164,11 @@ const createStyles = (theme: any, isDesktop: boolean = false) => {
       fontFamily: "Josefin Sans",
     },
 
-    // Deck Slots Carousel
+    // Deck Slots Gallery Grid
     deckSlotCard: {
-      width: 130,
-      height: 180,
+      width: isDesktop ? "23.8%" : "31.5%",
+      aspectRatio: 0.72,
       borderRadius: 12,
-      marginRight: 10,
       overflow: "hidden",
       backgroundColor: theme.surface,
       borderWidth: 1.5,
