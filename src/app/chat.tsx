@@ -1944,7 +1944,23 @@ export default function ChatScreen() {
           } catch (e) {}
         }
         
-        const filtered = data.filter(m => m.type !== "alert" && m.type !== "deleted" && m.type !== "wallpaper_deck" && m.type !== "chat_avatar");
+        const editMap = new Map<string, string>();
+        // Data is ordered newest-first; iterate oldest-first so the latest edit wins
+        for (let k = data.length - 1; k >= 0; k--) {
+          const row = data[k];
+          if (row.type === "msg_edit") {
+            try {
+              const parsed = typeof row.content === "string" ? JSON.parse(row.content) : row.content;
+              if (parsed?.targetId && typeof parsed?.content === "string") {
+                editMap.set(parsed.targetId, parsed.content);
+              }
+            } catch {}
+          }
+        }
+
+        const filtered = data
+          .filter(m => m.type !== "alert" && m.type !== "deleted" && m.type !== "wallpaper_deck" && m.type !== "chat_avatar" && m.type !== "msg_edit")
+          .map(m => (editMap.has(m.id) ? { ...m, content: editMap.get(m.id)! } : m));
         const formatted = filtered.map(formatMsg);
         setMessages(formatted); 
         setHasMore(data.length === PAGE_SIZE); 
@@ -1956,6 +1972,19 @@ export default function ChatScreen() {
     const channel = supabase.channel(`chat_${sessionToken}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "messages", filter: `chat_id=eq.${id}` }, async (payload) => {
         if (payload.eventType === "INSERT") {
+          if (payload.new.type === "msg_edit") {
+            try {
+              const parsed = typeof payload.new.content === "string" ? JSON.parse(payload.new.content) : payload.new.content;
+              if (parsed?.targetId && typeof parsed?.content === "string") {
+                setMessages(prev => {
+                  const next = prev.map(m => (m.id === parsed.targetId || m.client_id === parsed.targetId) ? { ...m, text: parsed.content } : m);
+                  saveCachedMessages(id as string, next);
+                  return next;
+                });
+              }
+            } catch (e) {}
+            return;
+          }
           if (payload.new.type === "wallpaper_deck") {
             try {
               const parsedDeck = typeof payload.new.content === "string" ? JSON.parse(payload.new.content) : payload.new.content;
@@ -2329,6 +2358,16 @@ export default function ChatScreen() {
           });
         }
       })
+      .on("broadcast", { event: "message_edited" }, (payload) => {
+        const { id: editedId, content: editedContent } = payload.payload || {};
+        if (editedId && typeof editedContent === "string") {
+          setMessages(prev => {
+            const next = prev.map(m => (m.id === editedId || m.client_id === editedId) ? { ...m, text: editedContent } : m);
+            saveCachedMessages(id as string, next);
+            return next;
+          });
+        }
+      })
       .on("broadcast", { event: "pin_update" }, (payload) => {
         setPinnedMessage(payload.payload.pinnedMessage || null);
       })
@@ -2482,7 +2521,21 @@ export default function ChatScreen() {
       .select("id, content, type, created_at, sender_id, reply_to_id, reply_to_content, reply_to_sender, custom_font, profiles(username, avatar_url)")
       .eq("chat_id", id).lt("created_at", oldest.created_at).order("created_at", { ascending: false }).limit(PAGE_SIZE);
     if (!error && data) {
-      const filtered = data.filter(m => m.type !== "alert" && m.type !== "deleted" && m.type !== "wallpaper_deck" && m.type !== "chat_avatar");
+      const editMap = new Map<string, string>();
+      for (let k = data.length - 1; k >= 0; k--) {
+        const row = data[k];
+        if (row.type === "msg_edit") {
+          try {
+            const parsed = typeof row.content === "string" ? JSON.parse(row.content) : row.content;
+            if (parsed?.targetId && typeof parsed?.content === "string") {
+              editMap.set(parsed.targetId, parsed.content);
+            }
+          } catch {}
+        }
+      }
+      const filtered = data
+        .filter(m => m.type !== "alert" && m.type !== "deleted" && m.type !== "wallpaper_deck" && m.type !== "chat_avatar" && m.type !== "msg_edit")
+        .map(m => (editMap.has(m.id) ? { ...m, content: editMap.get(m.id)! } : m));
       setMessages(prev => [...prev, ...filtered.map(formatMsg)]);
       setHasMore(data.length === PAGE_SIZE);
     }
@@ -2882,9 +2935,49 @@ export default function ChatScreen() {
     }
     
     if (curEdit) {
-      setMessages(prev => prev.map(m => m.id === curEdit ? { ...m, text: content } : m));
-      const { error } = await supabase.from("messages").update({ content }).eq("id", curEdit).eq("sender_id", user.id);
-      if (error) console.error("Update failed", error);
+      const targetMsg = messagesRef.current.find(m => m.id === curEdit || m.client_id === curEdit);
+      const dbEditId = (targetMsg && !String(targetMsg.id).startsWith("temp-")) ? targetMsg.id : curEdit;
+
+      setMessages(prev => {
+        const next = prev.map(m => (m.id === curEdit || m.id === dbEditId) ? { ...m, text: content } : m);
+        saveCachedMessages(id as string, next);
+        AsyncStorage.setItem(`chat_${id}_messages`, JSON.stringify(next.slice(0, PAGE_SIZE))).catch(() => {});
+        return next;
+      });
+
+      try {
+        if (typingChannelRef.current) {
+          typingChannelRef.current.send({
+            type: "broadcast",
+            event: "message_edited",
+            payload: { id: dbEditId, content },
+          });
+        }
+      } catch (e) {}
+
+      let updatedPersisted = false;
+      if (!String(dbEditId).startsWith("temp-")) {
+        const { data: updatedRows, error } = await supabase
+          .from("messages")
+          .update({ content })
+          .eq("id", dbEditId)
+          .eq("sender_id", user.id)
+          .select("id");
+        if (!error && updatedRows && updatedRows.length > 0) {
+          updatedPersisted = true;
+        }
+      }
+
+      // Fallback when Supabase UPDATE RLS blocks direct message updates
+      if (!updatedPersisted && id && user?.id) {
+        const { error: fallbackErr } = await supabase.from("messages").insert({
+          chat_id: id,
+          sender_id: user.id,
+          type: "msg_edit",
+          content: JSON.stringify({ targetId: dbEditId, content }),
+        });
+        if (fallbackErr) console.error("Edit fallback failed", fallbackErr);
+      }
     } else {
       const tempId = `temp-${Date.now()}`;
       const tempMsg: Message = {
@@ -3805,6 +3898,7 @@ export default function ChatScreen() {
         onScrollToMessage={scrollToAndHighlightMessage}
         chatAvatars={chatAvatars}
         isDesktop={isDesktop}
+        chatBlurTargetRef={chatBlurTargetRef}
       />
     );
   }, [messages, targetUser, chatSettings, isGroup, handleApplyWallpaper, deleteMessage, handlePinMessage, highlightedMsgId, scrollToAndHighlightMessage, chatAvatars, isAmoled, styles, theme, isDesktop]);
@@ -7028,8 +7122,8 @@ const SnappyCheckmark = React.memo(({ isRead, isAmoled, theme, styles }: any) =>
 });
 
 // --- MessageRow Component for Animations & Gradients ---
-const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, isGroup, isDesktop, setReplyingTo, setEditingMsgId, setInputText, deleteMessage, handleApplyWallpaper, setSettingsVisible, setImageViewerUrl, setPdfViewerUrl, setPdfViewerTitle, handlePinMessage, isAmoled, styles, theme, isHighlighted, onScrollToMessage, chatAvatars }: any) => {
-  if (item.type === "wallpaper_deck" || item.type === "chat_avatar") return null;
+const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, isGroup, isDesktop, setReplyingTo, setEditingMsgId, setInputText, deleteMessage, handleApplyWallpaper, setSettingsVisible, setImageViewerUrl, setPdfViewerUrl, setPdfViewerTitle, handlePinMessage, isAmoled, styles, theme, isHighlighted, onScrollToMessage, chatAvatars, chatBlurTargetRef }: any) => {
+  if (item.type === "wallpaper_deck" || item.type === "chat_avatar" || item.type === "msg_edit") return null;
 
   // Live entrance: only newly sending messages or fresh received messages animate (avoids second bounce on status update/ID swap)
   const isLiveEntrance = useRef(
@@ -7309,19 +7403,47 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
               });
             }}
             accessibilityLabel="Reply to heart ping"
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 7,
-              paddingHorizontal: 14,
-              paddingVertical: 7,
-              borderRadius: 999,
-              backgroundColor: "rgba(244, 63, 94, 0.14)",
-              borderWidth: 1,
-              borderColor: "rgba(244, 114, 182, 0.30)",
-              maxWidth: "90%",
-            }}
+            style={[
+              {
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 7,
+                paddingHorizontal: 14,
+                paddingVertical: 7,
+                borderRadius: 999,
+                overflow: "hidden",
+                backgroundColor: isAmoled ? "rgba(24, 12, 18, 0.72)" : "rgba(244, 63, 94, 0.16)",
+                borderWidth: 1,
+                borderColor: "rgba(244, 114, 182, 0.34)",
+                maxWidth: "90%",
+              },
+              Platform.OS === "web"
+                ? ({
+                    backdropFilter: "blur(20px) saturate(180%)",
+                    WebkitBackdropFilter: "blur(20px) saturate(180%)",
+                    boxShadow: "0 4px 16px rgba(0, 0, 0, 0.22)",
+                  } as any)
+                : {
+                    shadowColor: "#000",
+                    shadowOffset: { width: 0, height: 3 },
+                    shadowOpacity: 0.22,
+                    shadowRadius: 8,
+                    elevation: 4,
+                  },
+            ]}
           >
+            {Platform.OS !== "web" && chatBlurTargetRef && (
+              <BlurView
+                blurTarget={chatBlurTargetRef}
+                blurMethod="dimezisBlurView"
+                experimentalBlurMethod="dimezisBlurView"
+                blurReductionFactor={4}
+                intensity={Platform.OS === "android" ? 45 : 30}
+                tint="dark"
+                style={StyleSheet.absoluteFill}
+                pointerEvents="none"
+              />
+            )}
             <Heart size={13} color="#f43f5e" fill="#f43f5e" />
             <Text
               style={[
@@ -7666,17 +7788,8 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
         style={animatedStyle}
         {...(!isDesktop && (Platform.OS !== "web" || (typeof window !== "undefined" && ("ontouchstart" in window || (navigator as any)?.maxTouchPoints > 0))) ? panResponder.panHandlers : {})}
       >
-      <Pressable
-        dataSet={{ msgId: item.id, "msg-id": item.id }}
+      <View
         style={[styles.messageContainer, item.isMe ? styles.messageContainerRight : styles.messageContainerLeft, { marginBottom: groupWithNext ? 2 : 18 }]}
-        delayLongPress={450}
-        onHoverIn={handleHoverIn}
-        onHoverOut={handleHoverOut}
-        onPress={handlePress}
-        onLongPress={handleLongPress}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        {...({ "data-msg-id": item.id, "data-msgid": item.id } as any)}
       >
         {!item.isMe && (
           <View style={styles.avatarSlot}>
@@ -7686,9 +7799,16 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
             )}
           </View>
         )}
-        <View
+        <Pressable
           dataSet={{ msgId: item.id, "msg-id": item.id }}
           style={[styles.messageContent, item.isMe ? styles.messageContentRight : styles.messageContentLeft]}
+          delayLongPress={450}
+          onHoverIn={handleHoverIn}
+          onHoverOut={handleHoverOut}
+          onPress={handlePress}
+          onLongPress={handleLongPress}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
           {...({
             onContextMenu: handleBubbleContextMenu,
             "data-msg-id": item.id,
@@ -7821,8 +7941,8 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
               styles={styles}
             />
           )}
-        </View>
-      </Pressable>
+        </Pressable>
+      </View>
       </Animated.View>
     </View>
   );

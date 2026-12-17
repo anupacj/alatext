@@ -112,11 +112,6 @@ export default function AlaContextMenu() {
         return;
       }
 
-      // Detect touch screen or mobile device
-      const isTouch =
-        (e as any).pointerType === "touch" ||
-        ("ontouchstart" in window && !window.matchMedia("(pointer: fine)").matches);
-
       const msgTarget = (e.target as HTMLElement)?.closest?.("[data-msg-id], [data-msgid]");
       if (msgTarget) {
         const msgId =
@@ -135,16 +130,61 @@ export default function AlaContextMenu() {
         }
       }
 
-      // On mobile / touch screen, touching free space should NEVER open the desktop app menu
-      if (isTouch) {
-        return;
-      }
-
-      // Desktop right-click on free space opens app context menu
+      // Pressing/right-clicking outside any message bubble opens the app context menu
+      lastMenuOpenTime = Date.now();
       setMenuType("app");
       setMsgData(null);
       setIsGroupMsg(false);
       triggerAnimation(e.clientX, e.clientY);
+    };
+
+    // Mobile touch long-press fallback for free background space outside message bubbles
+    let bgLongPressTimer: any = null;
+    let bgStartX = 0;
+    let bgStartY = 0;
+
+    const handleBgTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) {
+        if (bgLongPressTimer) { clearTimeout(bgLongPressTimer); bgLongPressTimer = null; }
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (target.closest?.("[data-msg-id], [data-msgid], input, textarea, button, [role='button'], [data-ala-context-menu]")) {
+        return;
+      }
+      const t = e.touches[0];
+      bgStartX = t.clientX;
+      bgStartY = t.clientY;
+      if (bgLongPressTimer) clearTimeout(bgLongPressTimer);
+      bgLongPressTimer = setTimeout(() => {
+        bgLongPressTimer = null;
+        if (Date.now() - lastMenuOpenTime < 650) return;
+        lastMenuOpenTime = Date.now();
+        try {
+          if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(20);
+        } catch {}
+        setMenuType("app");
+        setMsgData(null);
+        setIsGroupMsg(false);
+        triggerAnimation(bgStartX, bgStartY);
+      }, 480);
+    };
+
+    const handleBgTouchMove = (e: TouchEvent) => {
+      if (!bgLongPressTimer || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      if (Math.hypot(t.clientX - bgStartX, t.clientY - bgStartY) > 8) {
+        clearTimeout(bgLongPressTimer);
+        bgLongPressTimer = null;
+      }
+    };
+
+    const handleBgTouchEnd = () => {
+      if (bgLongPressTimer) {
+        clearTimeout(bgLongPressTimer);
+        bgLongPressTimer = null;
+      }
     };
 
     const handleCustomMenu = (e: any) => {
@@ -181,6 +221,10 @@ export default function AlaContextMenu() {
     };
 
     window.addEventListener("contextmenu", handleContextMenu, { capture: true });
+    window.addEventListener("touchstart", handleBgTouchStart, { passive: true });
+    window.addEventListener("touchmove", handleBgTouchMove, { passive: true });
+    window.addEventListener("touchend", handleBgTouchEnd, { passive: true });
+    window.addEventListener("touchcancel", handleBgTouchEnd, { passive: true });
     window.addEventListener("open_ala_context_menu" as any, handleCustomMenu);
     window.addEventListener("click", handleClickOutside);
     window.addEventListener("scroll", handleScrollOutside, { passive: true });
@@ -189,7 +233,12 @@ export default function AlaContextMenu() {
     document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
 
     return () => {
+      if (bgLongPressTimer) clearTimeout(bgLongPressTimer);
       window.removeEventListener("contextmenu", handleContextMenu, { capture: true } as any);
+      window.removeEventListener("touchstart", handleBgTouchStart);
+      window.removeEventListener("touchmove", handleBgTouchMove);
+      window.removeEventListener("touchend", handleBgTouchEnd);
+      window.removeEventListener("touchcancel", handleBgTouchEnd);
       window.removeEventListener("open_ala_context_menu" as any, handleCustomMenu);
       window.removeEventListener("click", handleClickOutside);
       window.removeEventListener("scroll", handleScrollOutside);
@@ -263,6 +312,7 @@ export default function AlaContextMenu() {
   return (
     <TouchableOpacity style={styles.overlay} activeOpacity={1} onPress={() => setVisible(false)}>
       <Animated.View
+        {...({ "data-ala-context-menu": "true" } as any)}
         style={[
           styles.menuCard,
           {
