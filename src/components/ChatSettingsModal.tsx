@@ -6,7 +6,7 @@ import {
   X, Upload, Trash2, Image as ImageIcon, AlertTriangle, Bell, Sparkles, Heart,
   Moon, Sun, Check, RefreshCw, Layers, Edit3, Camera, RotateCcw, User, Lock,
   Volume2, Play, Pause, Music, Plus, Palette, FolderPlus, ChevronLeft, ChevronRight,
-  Smartphone,
+  Smartphone, Tag, MessageSquare, Sliders, Maximize2, Phone, Crosshair, Type, Square,
 } from "lucide-react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { uploadImageToR2, uploadChatAvatarToR2, uploadCustomChimeToR2, deleteFileFromR2ByUrl } from "../lib/r2";
@@ -1147,14 +1147,14 @@ export default function ChatSettingsModal({
 
   // 1. Secret Profile & Identity Tab
   const renderProfileTab = () => (
-    <View>
+    <View style={{ gap: 16 }}>
       <View style={styles.sectionCard}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 }}>
-          <Lock size={18} color={theme.accent || "#5865F2"} />
-          <Text style={styles.sectionCardTitle}>Secret Chat Profile Photo</Text>
+          <Lock size={16} strokeWidth={1.5} color={theme.textMuted} />
+          <Text style={styles.sectionCardTitle}>Secret chat photo</Text>
         </View>
-        <Text style={{ color: theme.textMuted, fontSize: 13, lineHeight: 18, marginBottom: 14 }}>
-          Personalize how you appear in this 1-on-1 chat. This photo is strictly private and visible ONLY to you and your partner within this conversation. Outside this chat, your global profile photo remains visible.
+        <Text style={{ color: theme.textMuted, fontSize: 13, lineHeight: 18, marginBottom: 16 }}>
+          Visible only to you and your partner in this chat. Your global profile photo stays unchanged elsewhere.
         </Text>
 
         <View style={styles.chatPfpRow}>
@@ -1165,12 +1165,12 @@ export default function ChatSettingsModal({
             />
             {!myChatAvatar && (
               <View style={styles.defaultPfpBadge}>
-                <Text style={styles.defaultPfpText}>Default Global PFP</Text>
+                <Text style={styles.defaultPfpText}>Global</Text>
               </View>
             )}
             {myChatAvatar && (
               <View style={styles.secretPfpBadge}>
-                <Lock size={10} color="#ffffff" />
+                <Lock size={10} strokeWidth={1.5} color="#ffffff" />
                 <Text style={styles.secretPfpText}>Secret</Text>
               </View>
             )}
@@ -1187,9 +1187,9 @@ export default function ChatSettingsModal({
                 <ActivityIndicator size="small" color="#ffffff" />
               ) : (
                 <>
-                  <Camera size={16} color="#ffffff" style={{ marginRight: 6 }} />
+                  <Camera size={16} strokeWidth={1.5} color="#ffffff" style={{ marginRight: 8 }} />
                   <Text style={styles.uploadChatPfpText}>
-                    {myChatAvatar ? "Change Chat Photo" : "Upload Chat Photo"}
+                    {myChatAvatar ? "Change photo" : "Upload photo"}
                   </Text>
                 </>
               )}
@@ -1202,47 +1202,46 @@ export default function ChatSettingsModal({
                 disabled={uploadingChatAvatar}
                 activeOpacity={0.7}
               >
-                <RotateCcw size={14} color="#f43f5e" style={{ marginRight: 4 }} />
-                <Text style={styles.resetChatPfpText}>Reset to Global PFP</Text>
+                <RotateCcw size={14} strokeWidth={1.5} color="#f43f5e" style={{ marginRight: 6 }} />
+                <Text style={styles.resetChatPfpText}>Reset to global photo</Text>
               </TouchableOpacity>
             )}
           </View>
         </View>
       </View>
 
-      <View style={[styles.sectionCard, { marginTop: 14 }]}>
+      <View style={styles.sectionCard}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 }}>
-          <Text style={{ fontSize: 16 }}>🏷️</Text>
-          <Text style={styles.sectionCardTitle}>Chat Partner Nickname</Text>
+          <Tag size={16} strokeWidth={1.5} color={theme.textMuted} />
+          <Text style={styles.sectionCardTitle}>Partner nickname</Text>
         </View>
         <Text style={{ color: theme.textMuted, fontSize: 13, marginBottom: 12 }}>
-          Set a custom nickname for {targetUser?.username || "your partner"}.
+          Custom display name for {targetUser?.username || "your partner"} in this chat
         </Text>
         <TextInput
           style={styles.alertInput}
           value={partnerNickname}
           onChangeText={setPartnerNickname}
-          placeholder="e.g. My Favorite Person ❤️"
+          placeholder="Enter a nickname"
           placeholderTextColor={theme.textMuted}
         />
         {myNicknameFromPartner ? (
-          <View style={{ marginTop: 12, padding: 10, backgroundColor: "rgba(99, 102, 241, 0.08)", borderRadius: 8, borderWidth: 1, borderColor: "rgba(99, 102, 241, 0.2)" }}>
-            <Text style={{ color: theme.accent || "#5865F2", fontSize: 13, fontWeight: "600" }}>
-              ✨ {partnerUser?.profiles?.username || "Partner"} set your nickname to: "{myNicknameFromPartner}"
+          <View style={{ marginTop: 12, padding: 12, backgroundColor: isDark ? "rgba(255, 255, 255, 0.04)" : "rgba(0, 0, 0, 0.03)", borderRadius: 8, borderWidth: 1, borderColor: isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.08)" }}>
+            <Text style={{ color: theme.text, fontSize: 13, fontWeight: "500" }}>
+              {partnerUser?.profiles?.username || "Partner"} set your nickname to "{myNicknameFromPartner}"
             </Text>
           </View>
         ) : null}
       </View>
 
-      {/* Private Chat Space Informational Card */}
-      <View style={[styles.sectionCard, { marginTop: 14, flexDirection: "row", alignItems: "flex-start", gap: 12 }]}>
-        <Sparkles size={18} color={theme.accent || "#5865F2"} style={{ marginTop: 2 }} />
+      <View style={[styles.sectionCard, { flexDirection: "row", alignItems: "flex-start", gap: 12 }]}>
+        <Lock size={16} strokeWidth={1.5} color={theme.textMuted} style={{ marginTop: 2 }} />
         <View style={{ flex: 1 }}>
-          <Text style={{ color: theme.text, fontSize: 13, fontWeight: "700", marginBottom: 4 }}>
-            Private 1-on-1 Chat Space
+          <Text style={{ color: theme.text, fontSize: 13, fontWeight: "600", marginBottom: 4 }}>
+            Private to this conversation
           </Text>
-          <Text style={{ color: theme.textMuted, fontSize: 12, lineHeight: 17 }}>
-            Your custom secret photo, partner nickname, wallpaper deck, and synced bubble colors belong strictly to this conversation and stay completely private between the two of you.
+          <Text style={{ color: theme.textMuted, fontSize: 12, lineHeight: 18 }}>
+            Your secret photo, nickname, wallpaper deck, and bubble colors stay strictly inside this chat.
           </Text>
         </View>
       </View>
@@ -1255,27 +1254,27 @@ export default function ChatSettingsModal({
     const smartColors = getSmartBubbleColors(activeSlot);
     return (
       <View>
-        {/* SMART THEME-MATCHED WALLPAPER BANNER */}
+        {/* WALLPAPER-MATCHED BUBBLES */}
         <View style={styles.smartMatchBanner}>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Palette size={18} color="#10b981" />
-              <Text style={styles.smartMatchTitle}>🎨 Wallpaper-Matched Theme</Text>
+              <Palette size={16} strokeWidth={1.5} color={theme.textMuted} />
+              <Text style={styles.smartMatchTitle}>Wallpaper-matched theme</Text>
             </View>
             <View style={styles.smartBadgePill}>
-              <Text style={styles.smartBadgeText}>{activeSlot.name}</Text>
+              <Text style={styles.smartBadgeText} numberOfLines={1}>{activeSlot.name}</Text>
             </View>
           </View>
-          
+
           <View style={styles.smartPreviewRow}>
             <View style={styles.smartPreviewBubbleCol}>
-              <Text style={styles.smartPreviewLabel}>Sent Bubble</Text>
+              <Text style={styles.smartPreviewLabel}>Sent</Text>
               <View style={[styles.smartColorSwatch, { backgroundColor: smartColors.sent }]}>
                 <Text style={styles.smartSwatchHex}>{smartColors.sent}</Text>
               </View>
             </View>
             <View style={styles.smartPreviewBubbleCol}>
-              <Text style={styles.smartPreviewLabel}>Received Bubble</Text>
+              <Text style={styles.smartPreviewLabel}>Received</Text>
               <View style={[styles.smartColorSwatch, { backgroundColor: smartColors.received }]}>
                 <Text style={styles.smartSwatchHex}>{smartColors.received}</Text>
               </View>
@@ -1283,9 +1282,9 @@ export default function ChatSettingsModal({
           </View>
 
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 12 }}>
-            <Text style={{ color: theme.textMuted, fontSize: 12, flex: 1, marginRight: 10 }}>
+            <Text style={{ color: theme.textMuted, fontSize: 12, flex: 1, marginRight: 12 }}>
               {autoMatchBubbles
-                ? "✓ Auto-updating bubble colors whenever wallpaper changes"
+                ? "Updates bubble colors when wallpaper changes"
                 : "Manual bubble colors active"}
             </Text>
             <TouchableOpacity
@@ -1300,7 +1299,7 @@ export default function ChatSettingsModal({
               }}
             >
               <Text style={[styles.smallTogglePillText, autoMatchBubbles && { color: "#fff" }]}>
-                {autoMatchBubbles ? "Auto-Match ON" : "Turn ON"}
+                {autoMatchBubbles ? "Auto-match on" : "Turn on"}
               </Text>
             </TouchableOpacity>
           </View>
@@ -1308,10 +1307,10 @@ export default function ChatSettingsModal({
 
         {/* PERSONAL OVERRIDE TOGGLE */}
         <View style={styles.toggleRow}>
-          <View style={{ flex: 1, paddingRight: 10 }}>
-            <Text style={styles.toggleLabel}>🔒 Personal Color Override</Text>
+          <View style={{ flex: 1, paddingRight: 12 }}>
+            <Text style={styles.toggleLabel}>Personal color override</Text>
             <Text style={{ color: theme.textMuted, fontSize: 12, marginTop: 2 }}>
-              Only apply custom colors to your screen (don't sync onto partner)
+              Apply custom colors only on your screen
             </Text>
           </View>
           <TouchableOpacity
@@ -1323,18 +1322,18 @@ export default function ChatSettingsModal({
         </View>
 
         {/* SCREEN SOFT CONTRAST & NIGHT DIM SLIDER */}
-        <View style={[styles.sectionCard, { marginTop: 14, marginBottom: 14 }]}>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+        <View style={[styles.sectionCard, { marginTop: 16, marginBottom: 16 }]}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Moon size={18} color={theme.accent || "#5865F2"} />
-              <Text style={styles.sectionCardTitle}>🌙 Screen Soft Contrast & Night Dim</Text>
+              <Moon size={16} strokeWidth={1.5} color={theme.textMuted} />
+              <Text style={styles.sectionCardTitle}>Screen dim</Text>
             </View>
             <View style={styles.smartBadgePill}>
-              <Text style={styles.smartBadgeText}>{Math.round(screenDim * 100)}%</Text>
+              <Text style={[styles.smartBadgeText, { fontVariant: ["tabular-nums"] }]}>{Math.round(screenDim * 100)}%</Text>
             </View>
           </View>
-          <Text style={{ color: theme.textMuted, fontSize: 12, lineHeight: 17, marginBottom: 10, fontFamily: "Josefin Sans" }}>
-            Softens bright whites, harsh glare, and glaring stickers in dark or AMOLED environments.
+          <Text style={{ color: theme.textMuted, fontSize: 12, lineHeight: 18, marginBottom: 12 }}>
+            Softens bright whites and glare in dark environments
           </Text>
 
           <View style={styles.sliderRow}>
@@ -1353,10 +1352,10 @@ export default function ChatSettingsModal({
 
           <View style={{ flexDirection: "row", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
             {[
-              { label: "Normal (0%)", val: 0 },
-              { label: "Soft Dim (20%)", val: 0.2 },
-              { label: "Night Mellow (40%)", val: 0.4 },
-              { label: "Ultra Dark (65%)", val: 0.65 },
+              { label: "Normal 0%", val: 0 },
+              { label: "Soft 20%", val: 0.2 },
+              { label: "Mellow 40%", val: 0.4 },
+              { label: "Dark 65%", val: 0.65 },
             ].map((preset) => (
               <TouchableOpacity
                 key={preset.label}
@@ -1380,7 +1379,7 @@ export default function ChatSettingsModal({
         </View>
 
         {/* CURATED THEMES */}
-        <Text style={[styles.sectionTitle, { marginTop: 18 }]}>✨ Quick Aesthetic Themes</Text>
+        <Text style={[styles.sectionTitle, { marginTop: 16 }]}>Preset themes</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 24 }}>
           {THEMES.map((t) => (
             <TouchableOpacity key={t.name} style={styles.themeCard} onPress={() => applyTheme(t)}>
@@ -1393,8 +1392,8 @@ export default function ChatSettingsModal({
           ))}
         </ScrollView>
 
-        {/* SENT BUBBLE COLORS (EXPANDED PALETTE) */}
-        <Text style={styles.sectionTitle}>💬 Sent Bubble Color ({BUBBLE_COLORS.length} options)</Text>
+        {/* SENT BUBBLE COLORS */}
+        <Text style={styles.sectionTitle}>Sent bubble color</Text>
         <View style={styles.colorGrid}>
           {BUBBLE_COLORS.map((c) => (
             <TouchableOpacity
@@ -1410,7 +1409,7 @@ export default function ChatSettingsModal({
         </View>
 
         {/* RECEIVED BUBBLE COLORS */}
-        <Text style={[styles.sectionTitle, { marginTop: 18 }]}>📩 Received Bubble Color</Text>
+        <Text style={[styles.sectionTitle, { marginTop: 16 }]}>Received bubble color</Text>
         <View style={styles.colorGrid}>
           {RECEIVED_COLORS.map((c) => (
             <TouchableOpacity
@@ -1426,8 +1425,8 @@ export default function ChatSettingsModal({
         </View>
 
         {/* GRADIENT */}
-        <View style={[styles.toggleRow, { marginTop: 18 }]}>
-          <Text style={styles.toggleLabel}>Gradient Bubbles</Text>
+        <View style={[styles.toggleRow, { marginTop: 16 }]}>
+          <Text style={styles.toggleLabel}>Gradient bubbles</Text>
           <TouchableOpacity
             style={[styles.toggle, gradientEnabled && styles.toggleOn]}
             onPress={() => setGradientEnabled(!gradientEnabled)}
@@ -1437,7 +1436,7 @@ export default function ChatSettingsModal({
         </View>
         {gradientEnabled && (
           <>
-            <Text style={[styles.sectionTitle, { marginTop: 8 }]}>Gradient End Color</Text>
+            <Text style={[styles.sectionTitle, { marginTop: 8 }]}>Gradient end color</Text>
             <View style={styles.colorGrid}>
               {BUBBLE_COLORS.map((c) => (
                 <TouchableOpacity
@@ -1448,13 +1447,13 @@ export default function ChatSettingsModal({
               ))}
             </View>
             <View style={[styles.gradientPreview, { borderRadius: shapeRadius }]}>
-              <Text style={styles.gradientPreviewText}>Preview gradient →</Text>
+              <Text style={styles.gradientPreviewText}>Gradient preview</Text>
             </View>
           </>
         )}
 
         {/* BUBBLE SHAPES */}
-        <Text style={[styles.sectionTitle, { marginTop: 18 }]}>📐 Bubble Corner Shape</Text>
+        <Text style={[styles.sectionTitle, { marginTop: 16 }]}>Bubble corner shape</Text>
         <View style={styles.shapeRow}>
           {BUBBLE_SHAPES.map((s) => (
             <TouchableOpacity
@@ -1463,7 +1462,7 @@ export default function ChatSettingsModal({
               onPress={() => setBubbleShape(s.value)}
             >
               <View style={[styles.shapePreviewBox, { borderRadius: s.radius, backgroundColor: theme.accent || "#5865F2" }]} />
-              <Text style={[styles.shapeLabel, bubbleShape === s.value && { color: theme.text, fontWeight: "700" }]}>
+              <Text style={[styles.shapeLabel, bubbleShape === s.value && { color: theme.text, fontWeight: "600" }]}>
                 {s.label}
               </Text>
             </TouchableOpacity>
@@ -1471,7 +1470,7 @@ export default function ChatSettingsModal({
         </View>
 
         {/* FONT FAMILY */}
-        <Text style={[styles.sectionTitle, { marginTop: 18 }]}>🔤 Message Font Family</Text>
+        <Text style={[styles.sectionTitle, { marginTop: 16 }]}>Message font</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 20 }}>
           {FONT_OPTIONS.map((f) => (
             <TouchableOpacity
@@ -1480,7 +1479,7 @@ export default function ChatSettingsModal({
               onPress={() => setFontFamily(f.value)}
             >
               <Text style={[styles.fontCardSample, { fontFamily: f.value }]}>Aa</Text>
-              <Text style={[styles.fontCardName, fontFamily === f.value && { color: theme.text, fontWeight: "700" }]}>
+              <Text style={[styles.fontCardName, fontFamily === f.value && { color: theme.text, fontWeight: "600" }]}>
                 {f.label}
               </Text>
             </TouchableOpacity>
@@ -1498,15 +1497,15 @@ export default function ChatSettingsModal({
     return (
       <View>
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-          <Text style={styles.sectionTitle}>🖼️ Wallpaper Collections (Shared)</Text>
+          <Text style={styles.sectionTitle}>Wallpaper collections</Text>
           <View style={styles.syncBadge}>
-            <Sparkles size={12} color="#10b981" />
-            <Text style={styles.syncBadgeText}>Partner Sync Active</Text>
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: "#10b981" }} />
+            <Text style={styles.syncBadgeText}>Synced</Text>
           </View>
         </View>
 
-        <Text style={{ color: theme.textMuted, fontSize: 13, marginBottom: 14, lineHeight: 18 }}>
-          Select a collection or create your own groups. Switching wallpapers smoothly updates both screens in real time.
+        <Text style={{ color: theme.textMuted, fontSize: 13, marginBottom: 16, lineHeight: 18 }}>
+          Select or create a collection. Changes update both screens.
         </Text>
 
         {/* 1. WALLPAPER GROUP SELECTOR PILLS */}
@@ -1606,17 +1605,17 @@ export default function ChatSettingsModal({
                 {uploadingMulti
                   ? (multiUploadStatus || "Uploading wallpapers...")
                   : isDraggingOver
-                  ? `Drop images now to add to "${activeGroup.name}"!`
-                  : `Drag & drop wallpapers or click to browse`}
+                  ? `Drop images to add to ${activeGroup.name}`
+                  : "Drop images here or browse"}
               </Text>
               <Text style={{ color: theme.textMuted, fontSize: 11, marginTop: 2, fontFamily: "Josefin Sans" }}>
                 {uploadingMulti
-                  ? "Uploading to Cloudflare R2 storage & generating palette..."
-                  : `Select multiple photos at once • PNG, JPG, WebP • Adds to "${activeGroup.name}"`}
+                  ? "Uploading to R2 and extracting colors"
+                  : `Multiple PNG, JPG, or WebP files · Adds to ${activeGroup.name}`}
               </Text>
             </View>
             <View style={styles.browsePill}>
-              <Text style={styles.browsePillText}>Select Files</Text>
+              <Text style={styles.browsePillText}>Browse</Text>
             </View>
           </TouchableOpacity>
         </View>
@@ -1624,8 +1623,8 @@ export default function ChatSettingsModal({
         {/* 2. WALLPAPER CAROUSEL FOR SELECTED GROUP */}
         <View style={{ marginBottom: 16 }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8, paddingHorizontal: 2 }}>
-            <Text style={{ color: theme.textMuted, fontSize: 12, fontWeight: "600", textTransform: "uppercase" }}>
-              {activeGroup.name} ({activeGroup.slots?.length || 0} wallpapers)
+            <Text style={{ color: theme.textMuted, fontSize: 12, fontWeight: "500", fontVariant: ["tabular-nums"] }}>
+              {activeGroup.name} · {activeGroup.slots?.length || 0}
             </Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               <TouchableOpacity
@@ -1634,15 +1633,15 @@ export default function ChatSettingsModal({
                 disabled={uploadingMulti}
                 activeOpacity={0.7}
               >
-                <Upload size={13} color={theme.accent || "#5865F2"} />
-                <Text style={styles.uploadMultiBtnText}>Add Multiple</Text>
+                <Upload size={13} strokeWidth={1.5} color={theme.text} />
+                <Text style={styles.uploadMultiBtnText}>Add multiple</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
                 onPress={() => handleAddNewSlotToGroup(activeGroup.id)}
               >
-                <Plus size={14} color={theme.accent || "#5865F2"} />
-                <Text style={{ color: theme.accent || "#5865F2", fontSize: 12, fontWeight: "700" }}>Add Slot</Text>
+                <Plus size={14} strokeWidth={1.5} color={theme.accent || "#5865F2"} />
+                <Text style={{ color: theme.accent || "#5865F2", fontSize: 12, fontWeight: "600" }}>Add slot</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1805,8 +1804,8 @@ export default function ChatSettingsModal({
           {/* Paired Smart Bubble Colors */}
           <View style={styles.matchedThemeBox}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-              <Text style={styles.matchedThemeTitle}>🎨 Paired Bubble Colors</Text>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Text style={styles.matchedThemeTitle}>Paired bubble colors</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                   <View style={[styles.colorBubbleChip, { backgroundColor: smartColors.sent }]} />
                   <Text style={styles.colorBubbleChipText}>Sent</Text>
@@ -1818,7 +1817,7 @@ export default function ChatSettingsModal({
               </View>
             </View>
             <Text style={{ color: theme.textMuted, fontSize: 11 }}>
-              Activating this wallpaper automatically themes chat bubbles with complementary contrast.
+              Sets bubble colors from this wallpaper when auto-match is on
             </Text>
           </View>
 
@@ -1962,12 +1961,12 @@ export default function ChatSettingsModal({
 
         {/* Session Auto-Rotate & Auto-Mood Automation */}
         <View style={styles.automationBox}>
-          <Text style={styles.automationTitle}>⚡ Wallpaper Automations</Text>
+          <Text style={styles.automationTitle}>Automations</Text>
           <View style={styles.toggleRow}>
             <View style={{ flex: 1, paddingRight: 8 }}>
-              <Text style={styles.toggleLabel}>Session Auto-Rotate</Text>
+              <Text style={styles.toggleLabel}>Session auto-rotate</Text>
               <Text style={{ color: theme.textMuted, fontSize: 12 }}>
-                Automatically rotate to next wallpaper on fresh chat sessions
+                Rotate to the next wallpaper on new chat sessions
               </Text>
             </View>
             <TouchableOpacity
@@ -2016,9 +2015,12 @@ export default function ChatSettingsModal({
   // 4. Sounds & Send Button Icon Tab
   const renderSoundTab = () => (
     <View>
-      <Text style={styles.sectionTitle}>🔔 Notification Sound Chime</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 }}>
+        <Bell size={16} strokeWidth={1.5} color={theme.textMuted} />
+        <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Notification sound</Text>
+      </View>
       <Text style={{ color: theme.textMuted, fontSize: 13, marginBottom: 16 }}>
-        Choose a custom audio chime when messages arrive from your partner.
+        Chime played when messages arrive in this chat
       </Text>
 
       <View style={{ gap: 8, marginBottom: 20 }}>
@@ -2082,9 +2084,12 @@ export default function ChatSettingsModal({
   // 5. Dynamic Island & Hardware Notch Tab
   const renderNotchTab = () => (
     <View>
-      <Text style={styles.sectionTitle}>🏝️ Dynamic Island & Hardware Notch</Text>
-      <Text style={{ color: theme.textMuted, fontSize: 13, lineHeight: 18, marginBottom: 16, fontFamily: "Josefin Sans" }}>
-        Calibrate how your floating header interacts with your front-facing camera punch-hole cutout.
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 }}>
+        <Smartphone size={16} strokeWidth={1.5} color={theme.textMuted} />
+        <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Dynamic Island & notch</Text>
+      </View>
+      <Text style={{ color: theme.textMuted, fontSize: 13, lineHeight: 18, marginBottom: 16 }}>
+        Align the floating header with your front camera cutout
       </Text>
 
       {/* Live Calibration Mockup Box */}
@@ -2102,8 +2107,8 @@ export default function ChatSettingsModal({
 
       {/* Test Trigger Action Buttons */}
       <View style={{ marginBottom: 24 }}>
-        <Text style={{ color: theme.textMuted, fontSize: 12, fontWeight: "600", marginBottom: 8, fontFamily: "Josefin Sans", textTransform: "uppercase", letterSpacing: 0.5 }}>
-          Interactive Animation Playground
+        <Text style={{ color: theme.textMuted, fontSize: 12, fontWeight: "500", marginBottom: 8 }}>
+          Preview states
         </Text>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           <TouchableOpacity
@@ -2117,9 +2122,9 @@ export default function ChatSettingsModal({
             }}
             activeOpacity={0.7}
           >
-            <Text style={{ fontSize: 14 }}>📲</Text>
+            <Maximize2 size={14} strokeWidth={1.5} color={testExpanded ? (theme.accent || "#5865F2") : theme.textMuted} />
             <Text style={[styles.notchTestBtnText, testExpanded && styles.notchTestBtnTextActive]}>
-              {testExpanded ? "Collapse Island" : "Test Spring Expand"}
+              {testExpanded ? "Collapse" : "Expand"}
             </Text>
           </TouchableOpacity>
 
@@ -2134,9 +2139,9 @@ export default function ChatSettingsModal({
             }}
             activeOpacity={0.7}
           >
-            <Text style={{ fontSize: 14 }}>📞</Text>
+            <Phone size={14} strokeWidth={1.5} color={testCalling ? (theme.accent || "#5865F2") : theme.textMuted} />
             <Text style={[styles.notchTestBtnText, testCalling && styles.notchTestBtnTextActive]}>
-              {testCalling ? "End Call Test" : "Test In-Call Island"}
+              {testCalling ? "End call" : "In-call"}
             </Text>
           </TouchableOpacity>
 
@@ -2148,9 +2153,9 @@ export default function ChatSettingsModal({
             onPress={() => setTestTyping(!testTyping)}
             activeOpacity={0.7}
           >
-            <Text style={{ fontSize: 14 }}>💬</Text>
+            <MessageSquare size={14} strokeWidth={1.5} color={testTyping ? (theme.accent || "#5865F2") : theme.textMuted} />
             <Text style={[styles.notchTestBtnText, testTyping && styles.notchTestBtnTextActive]}>
-              {testTyping ? "Stop Typing" : "Typing Wave (Push Pills)"}
+              {testTyping ? "Stop typing" : "Typing"}
             </Text>
           </TouchableOpacity>
 
@@ -2162,9 +2167,9 @@ export default function ChatSettingsModal({
             onPress={() => setTestAudio(!testAudio)}
             activeOpacity={0.7}
           >
-            <Text style={{ fontSize: 14 }}>🎵</Text>
+            <Music size={14} strokeWidth={1.5} color={testAudio ? (theme.accent || "#5865F2") : theme.textMuted} />
             <Text style={[styles.notchTestBtnText, testAudio && styles.notchTestBtnTextActive]}>
-              {testAudio ? "Stop Audio" : "Equalizer Wave"}
+              {testAudio ? "Stop audio" : "Equalizer"}
             </Text>
           </TouchableOpacity>
 
@@ -2176,18 +2181,18 @@ export default function ChatSettingsModal({
             onPress={() => setTestHeart(!testHeart)}
             activeOpacity={0.7}
           >
-            <Text style={{ fontSize: 14 }}>💖</Text>
+            <Heart size={14} strokeWidth={1.5} color={testHeart ? (theme.accent || "#5865F2") : theme.textMuted} />
             <Text style={[styles.notchTestBtnText, testHeart && styles.notchTestBtnTextActive]}>
-              {testHeart ? "Stop Heart" : "Heart Glow"}
+              {testHeart ? "Stop heart" : "Heart glow"}
             </Text>
           </TouchableOpacity>
         </View>
       </View>
 
       {/* Profiles */}
-      <Text style={styles.sectionTitle}>📐 Hardware Profile Preset</Text>
-      <Text style={{ color: theme.textMuted, fontSize: 12, marginBottom: 12, fontFamily: "Josefin Sans" }}>
-        Select the profile that matches your screen layout. On PC/Desktop, Classic Floating is automatically preserved.
+      <Text style={styles.sectionTitle}>Layout preset</Text>
+      <Text style={{ color: theme.textMuted, fontSize: 12, marginBottom: 12 }}>
+        Desktop always uses Classic Floating
       </Text>
 
       <View style={styles.notchProfileGrid}>
@@ -2254,9 +2259,12 @@ export default function ChatSettingsModal({
       </View>
 
       {/* Precision Hardware Calibration Sliders */}
-      <Text style={styles.sectionTitle}>🎛️ Precision Hardware Tuner</Text>
-      <Text style={{ color: theme.textMuted, fontSize: 12, marginBottom: 14, fontFamily: "Josefin Sans" }}>
-        Fine-tune pixel offsets to line up perfectly with your phone's specific punch-hole height and cutout size.
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 }}>
+        <Sliders size={16} strokeWidth={1.5} color={theme.textMuted} />
+        <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Hardware tuner</Text>
+      </View>
+      <Text style={{ color: theme.textMuted, fontSize: 12, marginBottom: 12 }}>
+        Fine-tune pixel offsets for your camera cutout
       </Text>
 
       <View style={{ backgroundColor: isDark ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.02)", borderRadius: 14, padding: 14, borderWidth: 1, borderColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.06)", gap: 16 }}>
@@ -2363,13 +2371,16 @@ export default function ChatSettingsModal({
         </View>
 
         {/* Camera Alignment Reticle Toggle */}
-        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingTop: 8, borderTopWidth: 1, borderTopColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.06)" }}>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingTop: 12, borderTopWidth: 1, borderTopColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.06)" }}>
           <View style={{ flex: 1, marginRight: 12 }}>
-            <Text style={{ color: theme.text, fontSize: 13, fontWeight: "600", fontFamily: "Josefin Sans" }}>
-              🎯 Camera Target Reticle
-            </Text>
-            <Text style={{ color: theme.textMuted, fontSize: 11, fontFamily: "Josefin Sans" }}>
-              Displays a glowing cyan crosshair on the live chat screen so you can match the hardware camera lens.
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Crosshair size={14} strokeWidth={1.5} color={theme.textMuted} />
+              <Text style={{ color: theme.text, fontSize: 13, fontWeight: "500" }}>
+                Camera target reticle
+              </Text>
+            </View>
+            <Text style={{ color: theme.textMuted, fontSize: 11, marginTop: 2 }}>
+              Shows a crosshair on the chat header to align with your camera lens
             </Text>
           </View>
           <TouchableOpacity
@@ -2391,12 +2402,13 @@ export default function ChatSettingsModal({
 
         {/* Reset to Defaults */}
         <TouchableOpacity
-          style={{ alignSelf: "flex-start", paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, backgroundColor: "rgba(255,255,255,0.08)", marginTop: 4 }}
+          style={{ flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)", marginTop: 4 }}
           onPress={() => updateNotch(DEFAULT_NOTCH_CONFIG)}
           activeOpacity={0.7}
         >
-          <Text style={{ color: theme.textMuted, fontSize: 12, fontFamily: "Josefin Sans", fontWeight: "600" }}>
-            ↺ Reset Tuner to Defaults
+          <RotateCcw size={13} strokeWidth={1.5} color={theme.textMuted} />
+          <Text style={{ color: theme.textMuted, fontSize: 12, fontWeight: "500" }}>
+            Reset to defaults
           </Text>
         </TouchableOpacity>
       </View>
@@ -2407,37 +2419,43 @@ export default function ChatSettingsModal({
   const renderDangerTab = () => (
     <View>
       {isFeatureEnabled("custom_alerts", activeProfile, activePublicFeatures) && (
-        <View style={{ marginBottom: 28 }}>
-          <Text style={styles.sectionTitle}>🚨 Custom Alerts</Text>
+        <View style={{ marginBottom: 24 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 }}>
+            <Bell size={16} strokeWidth={1.5} color={theme.textMuted} />
+            <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Custom alerts</Text>
+          </View>
           <Text style={{ color: theme.textMuted, fontSize: 13, marginBottom: 12 }}>
-            Send an instant alert pop-up to online members of this chat.
+            Send an instant pop-up to online members of this chat
           </Text>
           <TouchableOpacity
             style={styles.alertTriggerBtn}
             onPress={() => setAlertModalVisible(true)}
             activeOpacity={0.8}
           >
-            <Bell size={18} color="#ffffff" />
-            <Text style={styles.alertTriggerBtnText}>Create Custom Alert...</Text>
+            <Bell size={16} strokeWidth={1.5} color="#ffffff" />
+            <Text style={styles.alertTriggerBtnText}>Create custom alert</Text>
           </TouchableOpacity>
         </View>
       )}
 
-      <Text style={[styles.sectionTitle, { color: "#f43f5e" }]}>⚠️ Danger Zone</Text>
-      <View style={{ padding: 16, backgroundColor: "rgba(244,63,94,0.08)", borderRadius: 14, borderWidth: 1, borderColor: "rgba(244,63,94,0.25)", marginBottom: 16 }}>
-        <Text style={{ color: theme.text, fontSize: 14, fontWeight: "700", marginBottom: 6 }}>
-          Permanently Delete This Conversation
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 }}>
+        <AlertTriangle size={16} strokeWidth={1.5} color="#f43f5e" />
+        <Text style={[styles.sectionTitle, { color: "#f43f5e", marginBottom: 0 }]}>Danger zone</Text>
+      </View>
+      <View style={{ padding: 16, backgroundColor: "rgba(244,63,94,0.06)", borderRadius: 12, borderWidth: 1, borderColor: "rgba(244,63,94,0.2)", marginBottom: 16 }}>
+        <Text style={{ color: theme.text, fontSize: 14, fontWeight: "600", marginBottom: 6 }}>
+          Delete this conversation
         </Text>
         <Text style={{ color: theme.textMuted, fontSize: 13, lineHeight: 18, marginBottom: 16 }}>
-          Deleting this chat will erase all messages, media links, and custom settings for everyone in this conversation. This action cannot be undone.
+          Erases all messages, media links, and custom settings for everyone in this chat. This cannot be undone.
         </Text>
         <TouchableOpacity
           style={[styles.deleteBtn, { alignSelf: "flex-start", marginTop: 0 }]}
           onPress={handleDeleteChat}
           disabled={loading}
         >
-          <AlertTriangle size={16} color="#f43f5e" style={{ marginRight: 6 }} />
-          <Text style={styles.deleteBtnText}>Delete Chat Forever</Text>
+          <AlertTriangle size={15} strokeWidth={1.5} color="#f43f5e" style={{ marginRight: 6 }} />
+          <Text style={styles.deleteBtnText}>Delete chat forever</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -2450,11 +2468,11 @@ export default function ChatSettingsModal({
           {/* Header */}
           <View style={styles.header}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-              <Sparkles size={20} color={theme.accent || "#5865F2"} />
-              <Text style={styles.title}>{isGroup ? "Group Customization & Wallpaper" : "Chat Customization"}</Text>
+              <Sliders size={18} strokeWidth={1.5} color={theme.textMuted} />
+              <Text style={styles.title}>{isGroup ? "Group customization" : "Chat customization"}</Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <X size={20} color={theme.textMuted} />
+              <X size={18} strokeWidth={1.5} color={theme.textMuted} />
             </TouchableOpacity>
           </View>
 
@@ -2575,9 +2593,12 @@ export default function ChatSettingsModal({
         <View style={styles.modalSubOverlay}>
           <View style={styles.modalSubContainer}>
             <View style={styles.header}>
-              <Text style={styles.title}>📁 New Wallpaper Collection</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <FolderPlus size={18} strokeWidth={1.5} color={theme.textMuted} />
+                <Text style={styles.title}>New collection</Text>
+              </View>
               <TouchableOpacity onPress={() => setNewGroupModalVisible(false)} style={styles.closeBtn}>
-                <X size={22} color={theme.textMuted} />
+                <X size={18} strokeWidth={1.5} color={theme.textMuted} />
               </TouchableOpacity>
             </View>
             <Text style={{ color: theme.textMuted, fontSize: 13, marginBottom: 16 }}>
@@ -2793,8 +2814,8 @@ const createStyles = (theme: any, isDesktop: boolean = false) => {
       backdropFilter: "blur(20px)",
       WebkitBackdropFilter: "blur(20px)",
     } as any,
-    title: { color: theme.text, fontSize: 18, fontWeight: "bold", fontFamily: "Josefin Sans" },
-    closeBtn: { padding: 6, borderRadius: 8, backgroundColor: "rgba(255,255,255,0.06)" },
+    title: { color: theme.text, fontSize: 17, fontWeight: "600", fontFamily: "Josefin Sans" },
+    closeBtn: { padding: 8, borderRadius: 8, backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)" },
     bodySplit: {
       flex: 1,
       flexDirection: "row",
@@ -2820,31 +2841,32 @@ const createStyles = (theme: any, isDesktop: boolean = false) => {
       alignItems: "center",
       paddingVertical: 10,
       paddingHorizontal: 12,
-      borderRadius: 12,
+      borderRadius: 10,
       cursor: "pointer" as any,
     },
     tabItemActive: {
-      backgroundColor: theme.accent || "#5865F2",
+      backgroundColor: isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.06)",
     },
     tabIconBox: {
       width: 32,
       height: 32,
       borderRadius: 8,
-      backgroundColor: "rgba(255,255,255,0.06)",
+      backgroundColor: isDark ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
       justifyContent: "center",
       alignItems: "center",
     },
     tabIconBoxActive: {
-      backgroundColor: "rgba(255,255,255,0.22)",
+      backgroundColor: theme.accent || "#5865F2",
     },
     tabItemLabel: {
       color: theme.text,
       fontSize: 13,
-      fontWeight: "700",
+      fontWeight: "500",
       fontFamily: "Josefin Sans",
     },
     tabItemLabelActive: {
-      color: "#ffffff",
+      color: theme.text,
+      fontWeight: "600",
     },
     tabItemSubtitle: {
       color: theme.textMuted,
@@ -2853,7 +2875,7 @@ const createStyles = (theme: any, isDesktop: boolean = false) => {
       fontFamily: "Josefin Sans",
     },
     tabItemSubtitleActive: {
-      color: "rgba(255,255,255,0.85)",
+      color: theme.textMuted,
       fontFamily: "Josefin Sans",
     },
     sidebarFooter: {
@@ -2945,25 +2967,23 @@ const createStyles = (theme: any, isDesktop: boolean = false) => {
     },
     sectionTitle: {
       fontSize: 14,
-      fontWeight: "bold",
+      fontWeight: "600",
       color: theme.text,
-      marginBottom: 10,
-      textTransform: "uppercase",
-      letterSpacing: 0.5,
+      marginBottom: 8,
       fontFamily: "Josefin Sans",
     },
     syncBadge: {
       flexDirection: "row",
       alignItems: "center",
-      backgroundColor: "rgba(16, 185, 129, 0.12)",
-      borderColor: "rgba(16, 185, 129, 0.3)",
+      backgroundColor: isDark ? "rgba(255, 255, 255, 0.05)" : "rgba(0, 0, 0, 0.04)",
+      borderColor: isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.08)",
       borderWidth: 1,
       paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: 12,
-      gap: 5,
+      paddingVertical: 4,
+      borderRadius: 8,
+      gap: 6,
     },
-    syncBadgeText: { color: "#10b981", fontSize: 11, fontWeight: "700", fontFamily: "Josefin Sans" },
+    syncBadgeText: { color: theme.textMuted, fontSize: 11, fontWeight: "500", fontFamily: "Josefin Sans" },
 
     // Wallpaper Groups Selector
     groupSelectorBar: {
@@ -3043,19 +3063,17 @@ const createStyles = (theme: any, isDesktop: boolean = false) => {
 
     // Drag & Drop Hero Zone & Multi-Upload
     dropZoneContainer: {
-      borderWidth: 2,
+      borderWidth: 1,
       borderStyle: "dashed",
-      borderColor: Platform.OS === "web" ? "rgba(88,101,242,0.4)" : theme.border,
-      backgroundColor: Platform.OS === "web" ? (isDark ? "rgba(88,101,242,0.06)" : "rgba(88,101,242,0.04)") : theme.surface,
-      borderRadius: 14,
+      borderColor: Platform.OS === "web" ? (isDark ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.16)") : theme.border,
+      backgroundColor: Platform.OS === "web" ? (isDark ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.02)") : theme.surface,
+      borderRadius: 12,
       padding: 12,
       marginBottom: 16,
-      ...(Platform.OS === "web" ? ({ transition: "all 0.2s ease" } as any) : {}),
     },
     dropZoneContainerActive: {
       borderColor: theme.accent || "#5865F2",
-      backgroundColor: "rgba(88,101,242,0.15)",
-      transform: [{ scale: 1.01 }],
+      backgroundColor: isDark ? "rgba(88,101,242,0.12)" : "rgba(88,101,242,0.08)",
     },
     dropZoneInner: {
       flexDirection: "row",
@@ -3064,47 +3082,47 @@ const createStyles = (theme: any, isDesktop: boolean = false) => {
       cursor: "pointer" as any,
     },
     dropZoneIconCircle: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
-      backgroundColor: "rgba(88,101,242,0.15)",
+      width: 36,
+      height: 36,
+      borderRadius: 8,
+      backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)",
       justifyContent: "center",
       alignItems: "center",
     },
     dropZoneTitle: {
       fontSize: 13,
-      fontWeight: "700",
+      fontWeight: "600",
       fontFamily: "Josefin Sans",
     },
     browsePill: {
-      backgroundColor: theme.accent || "#5865F2",
+      backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)",
       paddingHorizontal: 12,
-      paddingVertical: 7,
+      paddingVertical: 8,
       borderRadius: 8,
       alignSelf: "center",
     },
     browsePillText: {
-      color: "#ffffff",
-      fontSize: 11,
-      fontWeight: "700",
+      color: theme.text,
+      fontSize: 12,
+      fontWeight: "500",
       fontFamily: "Josefin Sans",
     },
     uploadMultiBtn: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 5,
-      backgroundColor: "rgba(88,101,242,0.12)",
+      gap: 6,
+      backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)",
       paddingHorizontal: 10,
       paddingVertical: 6,
       borderRadius: 8,
       borderWidth: 1,
-      borderColor: "rgba(88,101,242,0.25)",
+      borderColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)",
       cursor: "pointer" as any,
     },
     uploadMultiBtnText: {
-      color: theme.accent || "#5865F2",
+      color: theme.text,
       fontSize: 12,
-      fontWeight: "700",
+      fontWeight: "500",
       fontFamily: "Josefin Sans",
     },
     cardReorderRow: {
@@ -3183,29 +3201,22 @@ const createStyles = (theme: any, isDesktop: boolean = false) => {
     deckSlotCard: {
       width: 130,
       height: 180,
-      borderRadius: 14,
+      borderRadius: 12,
       marginRight: 10,
       overflow: "hidden",
       backgroundColor: theme.surface,
-      borderWidth: 2,
-      borderColor: theme.border,
+      borderWidth: 1.5,
+      borderColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)",
       position: "relative",
       cursor: "pointer" as any,
     },
     deckSlotCardSelected: {
       borderColor: theme.accent || "#5865F2",
-      shadowColor: theme.accent || "#5865F2",
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.35,
-      shadowRadius: 8,
+      borderWidth: 2,
     },
     deckSlotCardActive: {
       borderColor: "#10b981",
-      borderWidth: 2.5,
-      shadowColor: "#10b981",
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.45,
-      shadowRadius: 8,
+      borderWidth: 2,
     },
     deckSlotThumb: {
       width: "100%",
@@ -3443,29 +3454,30 @@ const createStyles = (theme: any, isDesktop: boolean = false) => {
 
     // Smart Match Banner in Themes
     smartMatchBanner: {
-      backgroundColor: Platform.OS === "web" ? "rgba(16, 185, 129, 0.08)" : theme.surface,
-      borderRadius: 16,
+      backgroundColor: Platform.OS === "web" ? (isDark ? "rgba(255,255,255,0.04)" : "rgba(255,255,255,0.75)") : theme.surface,
+      borderRadius: 12,
       borderWidth: 1,
-      borderColor: "rgba(16, 185, 129, 0.25)",
+      borderColor: Platform.OS === "web" ? (isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)") : theme.border,
       padding: 16,
       marginBottom: 16,
     },
     smartMatchTitle: {
       color: theme.text,
       fontSize: 14,
-      fontWeight: "700",
+      fontWeight: "600",
       fontFamily: "Josefin Sans",
     },
     smartBadgePill: {
-      backgroundColor: "rgba(16, 185, 129, 0.15)",
+      backgroundColor: isDark ? "rgba(255, 255, 255, 0.06)" : "rgba(0, 0, 0, 0.05)",
       paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: 10,
+      paddingVertical: 4,
+      borderRadius: 8,
+      maxWidth: 150,
     },
     smartBadgeText: {
-      color: "#10b981",
+      color: theme.textMuted,
       fontSize: 11,
-      fontWeight: "700",
+      fontWeight: "500",
       fontFamily: "Josefin Sans",
     },
     smartPreviewRow: {
@@ -3572,7 +3584,7 @@ const createStyles = (theme: any, isDesktop: boolean = false) => {
     },
     colorSwatchSelected: {
       borderColor: "#ffffff",
-      transform: [{ scale: 1.15 }],
+      borderWidth: 2.5,
     },
     toggleRow: {
       flexDirection: "row",
@@ -3690,12 +3702,12 @@ const createStyles = (theme: any, isDesktop: boolean = false) => {
     // Secret Profile Card
     sectionCard: {
       backgroundColor: Platform.OS === "web" ? (isDark ? "rgba(255,255,255,0.04)" : "rgba(255,255,255,0.75)") : theme.surface,
-      borderRadius: 16,
+      borderRadius: 12,
       borderWidth: 1,
       borderColor: Platform.OS === "web" ? (isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)") : theme.border,
       padding: 16,
     },
-    sectionCardTitle: { color: theme.text, fontSize: 14, fontWeight: "700", fontFamily: "Josefin Sans" },
+    sectionCardTitle: { color: theme.text, fontSize: 14, fontWeight: "600", fontFamily: "Josefin Sans" },
     chatPfpRow: { flexDirection: "row", alignItems: "center", gap: 16 },
     chatPfpAvatarWrapper: { position: "relative" },
     chatPfpAvatar: { width: 72, height: 72, borderRadius: 36, borderWidth: 2, borderColor: theme.border },
