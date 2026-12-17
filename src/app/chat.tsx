@@ -6,7 +6,7 @@ import {
   Animated as RNAnimated, Easing, Dimensions, useWindowDimensions, Keyboard, AppState,
 } from "react-native";
 import Animated, { useSharedValue, useAnimatedStyle, useAnimatedProps, withSpring, withDelay, withTiming, withSequence, LinearTransition, interpolate } from "react-native-reanimated";
-import Svg, { Circle } from "react-native-svg";
+import Svg, { Circle, Path, Defs, ClipPath, Image as SvgImage } from "react-native-svg";
 import { LinearGradient } from "expo-linear-gradient";
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
@@ -6816,7 +6816,7 @@ const CircularProgressRing = React.memo(({ percent }: { percent: number }) => {
 });
 
 // --- Dynamic Image Sizing & WhatsApp-Style Clumped Media Grid Components ---
-const DynamicImage = React.memo(({ uri, onPress, style, item }: { uri: string; onPress: () => void; style?: any; item?: Message }) => {
+const DynamicImage = React.memo(({ uri, onPress, style, item, showTail = false, isMe = false, cornerRadius = 18 }: { uri: string; onPress: () => void; style?: any; item?: Message; showTail?: boolean; isMe?: boolean; cornerRadius?: number }) => {
   const [aspectRatio, setAspectRatio] = useState<number>(1.2);
   const [hasError, setHasError] = useState<boolean>(false);
   const [isLoaded, setIsLoaded] = useState<boolean>(false);
@@ -6898,6 +6898,21 @@ const DynamicImage = React.memo(({ uri, onPress, style, item }: { uri: string; o
 
   const showLoadingOverlay = isUploading || (!isLoaded && !item?.isMe);
   const currentPct = isUploading ? uploadPct : (isLoaded ? 100 : downloadPct);
+  const r = Math.min(cornerRadius || 18, 18);
+  const tailOffset = showTail ? 8 : 0;
+  const totalW = computedW + tailOffset;
+  const h = computedH;
+
+  const photoClipPath = useMemo(() => {
+    if (!showTail) return "";
+    if (isMe) {
+      const bw = computedW;
+      return `M ${r} 0 L ${bw + 6.8} 0 C ${bw + 8.1} 0 ${bw + 8.3} 1.4 ${bw + 7.3} 2.5 C ${bw + 4.3} 5.5 ${bw + 1.8} 8.3 ${bw} 12 L ${bw} ${h - r} Q ${bw} ${h} ${bw - r} ${h} L ${r} ${h} Q 0 ${h} 0 ${h - r} L 0 ${r} Q 0 0 ${r} 0 Z`;
+    }
+    return `M 1.2 0 L ${totalW - r} 0 Q ${totalW} 0 ${totalW} ${r} L ${totalW} ${h - r} Q ${totalW} ${h} ${totalW - r} ${h} L ${8 + r} ${h} Q 8 ${h} 8 ${h - r} L 8 12 C 6.2 8.3 3.7 5.5 0.7 2.5 C -0.3 1.4 -0.1 0 1.2 0 Z`;
+  }, [showTail, isMe, computedW, totalW, h, r]);
+
+  const clipId = useMemo(() => `photo_clip_${(item?.id || Math.random().toString(36).slice(2)).replace(/[^a-zA-Z0-9_-]/g, "")}`, [item?.id]);
 
   return (
     <TouchableOpacity
@@ -6905,46 +6920,75 @@ const DynamicImage = React.memo(({ uri, onPress, style, item }: { uri: string; o
       activeOpacity={0.9}
       style={[
         {
-          width: computedW,
-          height: computedH,
-          borderRadius: 12,
+          width: totalW,
+          height: h,
+          borderRadius: showTail ? 0 : r,
           overflow: "hidden",
           position: "relative",
-          backgroundColor: "rgba(0, 0, 0, 0.2)",
+          backgroundColor: "transparent",
+          marginRight: showTail && isMe ? -8 : 0,
+          marginLeft: showTail && !isMe ? -8 : 0,
         },
+        showTail && Platform.OS === "web" && photoClipPath
+          ? ({
+              clipPath: `path('${photoClipPath}')`,
+              WebkitClipPath: `path('${photoClipPath}')`,
+            } as any)
+          : {},
         style,
       ]}
     >
-      <Image
-        source={{ uri: webSafeUri }}
-        onLoad={() => {
-          setIsLoaded(true);
-          setDownloadPct(100);
-        }}
-        onError={(e) => {
-          console.warn("[DynamicImage] Image loading error:", webSafeUri, e.nativeEvent);
-          setHasError(true);
-        }}
-        style={[
-          {
-            width: "100%",
-            height: "100%",
-            borderRadius: 12,
-            resizeMode: "cover",
-          },
-          showLoadingOverlay && Platform.OS === "web"
-            ? ({
-                filter: "blur(14px)",
-                transform: "scale(1.08)",
-                transition: "filter 0.35s ease, transform 0.35s ease",
-              } as any)
-            : ({
-                filter: "blur(0px)",
-                transform: "scale(1)",
-                transition: "filter 0.35s ease, transform 0.35s ease",
-              } as any),
-        ]}
-      />
+      {showTail && Platform.OS !== "web" && photoClipPath ? (
+        <Svg width={totalW} height={h}>
+          <Defs>
+            <ClipPath id={clipId}>
+              <Path d={photoClipPath} />
+            </ClipPath>
+          </Defs>
+          <SvgImage
+            width={totalW}
+            height={h}
+            href={{ uri: webSafeUri }}
+            clipPath={`url(#${clipId})`}
+            preserveAspectRatio="xMidYMid slice"
+            onLoad={() => {
+              setIsLoaded(true);
+              setDownloadPct(100);
+            }}
+          />
+        </Svg>
+      ) : (
+        <Image
+          source={{ uri: webSafeUri }}
+          onLoad={() => {
+            setIsLoaded(true);
+            setDownloadPct(100);
+          }}
+          onError={(e) => {
+            console.warn("[DynamicImage] Image loading error:", webSafeUri, e.nativeEvent);
+            setHasError(true);
+          }}
+          style={[
+            {
+              width: "100%",
+              height: "100%",
+              borderRadius: showTail ? 0 : r,
+              resizeMode: "cover",
+            },
+            showLoadingOverlay && Platform.OS === "web"
+              ? ({
+                  filter: "blur(14px)",
+                  transform: "scale(1.08)",
+                  transition: "filter 0.35s ease, transform 0.35s ease",
+                } as any)
+              : ({
+                  filter: "blur(0px)",
+                  transform: "scale(1)",
+                  transition: "filter 0.35s ease, transform 0.35s ease",
+                } as any),
+          ]}
+        />
+      )}
 
       {showLoadingOverlay && (
         <View
@@ -7556,16 +7600,23 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
   const activeFont = (rawFont && rawFont !== "system" ? rawFont : null) || chatSettings?.font_family;
   const isLove = (item.type === "text" || !item.type) && isLoveMessage(item.text);
 
+  const isSinglePhoto = item.type === "image" && !(isAlbumLeader && albumGroup.length > 1);
+  const showBubbleTail = !groupWithPrev && item.type !== "sticker" && !isSinglePhoto;
   const effectiveRadius = (item.type === "text" || !item.type) && item.reply_to_id ? Math.min(radius, 12) : radius;
+  const tailFillColor = isLove
+    ? (item.isMe ? "#fb7185" : "#be123c")
+    : (item.isMe ? (gradientEnabled ? gradientColor2 : sentColor) : receivedColor);
 
   const bubbleStyles: any[] = [
     styles.messageBubble,
     { borderRadius: effectiveRadius, alignSelf: item.isMe ? "flex-end" : "flex-start" },
     item.isMe
-      ? { backgroundColor: item.type === "sticker" ? "transparent" : (gradientEnabled ? "transparent" : sentColor) }
-      : { backgroundColor: item.type === "sticker" ? "transparent" : receivedColor },
+      ? { backgroundColor: (item.type === "sticker" || isSinglePhoto) ? "transparent" : (gradientEnabled ? "transparent" : sentColor) }
+      : { backgroundColor: (item.type === "sticker" || isSinglePhoto) ? "transparent" : receivedColor },
     (item.type === "text" || !item.type) && item.reply_to_id && { paddingTop: 5, paddingHorizontal: 5, paddingBottom: 6 },
-    (item.type === "image" || item.type === "video") && { paddingHorizontal: 2, paddingVertical: 2 }, item.type === "sticker" && { paddingHorizontal: 0, paddingVertical: 0 },
+    isSinglePhoto && { paddingHorizontal: 0, paddingVertical: 0 },
+    item.type === "video" && { paddingHorizontal: 2, paddingVertical: 2 },
+    item.type === "sticker" && { paddingHorizontal: 0, paddingVertical: 0 },
     isLove && {
       backgroundColor: item.isMe ? "#f43f5e" : "#be123c",
       shadowColor: "#f43f5e",
@@ -7580,10 +7631,10 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
       shadowRadius: 8,
     },
   ];
-  // WhatsApp-style corner tail on the first bubble of a consecutive turn; subsequent ones stay full rounded pills
-  if (!groupWithPrev && item.type !== "sticker") {
-    if (item.isMe) bubbleStyles.push({ borderTopRightRadius: 4 });
-    else bubbleStyles.push({ borderTopLeftRadius: 4 });
+  // WhatsApp-style curved tail on first message of a turn; subsequent messages stay rounded on both sides
+  if (showBubbleTail) {
+    if (item.isMe) bubbleStyles.push({ borderTopRightRadius: 0 });
+    else bubbleStyles.push({ borderTopLeftRadius: 0 });
   }
 
   const isRead = item.isMe && targetUser?.last_read_at && item.created_at_ts <= new Date(targetUser.last_read_at).getTime();
@@ -7650,7 +7701,17 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
     }
     if (item.type === "image") {
       const imgOpacity = (chatSettings?.screen_dim > 0) ? Math.max(0.7, 1 - (chatSettings.screen_dim * 0.3)) : 1;
-      return <DynamicImage uri={item.text} onPress={() => setImageViewerUrl(item.text)} style={{ opacity: imgOpacity }} item={item} />;
+      return (
+        <DynamicImage
+          uri={item.text}
+          onPress={() => setImageViewerUrl(item.text)}
+          style={{ opacity: imgOpacity }}
+          item={item}
+          showTail={!groupWithPrev}
+          isMe={item.isMe}
+          cornerRadius={radius}
+        />
+      );
     }
     if (item.type === "audio") {
       return <AudioPlayerBubble audioUrl={item.text} isMe={item.isMe} />;
@@ -7925,7 +7986,11 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
         )}
         <Pressable
           dataSet={{ msgId: item.id, "msg-id": item.id }}
-          style={[styles.messageContent, item.isMe ? styles.messageContentRight : styles.messageContentLeft]}
+          style={[
+            styles.messageContent,
+            item.isMe ? styles.messageContentRight : styles.messageContentLeft,
+            item.type !== "sticker" && (item.isMe ? { marginRight: 8 } : { marginLeft: 8 }),
+          ]}
           delayLongPress={450}
           onHoverIn={handleHoverIn}
           onHoverOut={handleHoverOut}
@@ -8014,9 +8079,23 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
               style={bubbleStyles}
               {...({ "data-msg-id": item.id } as any)}
             >
+              {showBubbleTail && (
+                <Svg
+                  width={8}
+                  height={12}
+                  viewBox="0 0 8 12"
+                  style={{ position: "absolute", top: 0, ...(item.isMe ? { right: -7 } : { left: -7 }), zIndex: 2 }}
+                  pointerEvents="none"
+                >
+                  <Path
+                    d={item.isMe ? "M 0 0 L 6.8 0 C 8.1 0 8.3 1.4 7.3 2.5 C 4.3 5.5 1.8 8.3 0 12 Z" : "M 8 0 L 1.2 0 C -0.1 0 -0.3 1.4 0.7 2.5 C 3.7 5.5 6.2 8.3 8 12 Z"}
+                    fill={tailFillColor}
+                  />
+                </Svg>
+              )}
               {renderBubbleContent()}
             </LinearGradient>
-          ) : item.isMe && gradientEnabled && item.type !== "sticker" ? (
+          ) : item.isMe && gradientEnabled && item.type !== "sticker" && !isSinglePhoto ? (
             <LinearGradient
               colors={[sentColor, gradientColor2]}
               start={{ x: 0, y: 0 }}
@@ -8024,6 +8103,20 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
               style={bubbleStyles}
               {...({ "data-msg-id": item.id } as any)}
             >
+              {showBubbleTail && (
+                <Svg
+                  width={8}
+                  height={12}
+                  viewBox="0 0 8 12"
+                  style={{ position: "absolute", top: 0, right: -7, zIndex: 2 }}
+                  pointerEvents="none"
+                >
+                  <Path
+                    d="M 0 0 L 6.8 0 C 8.1 0 8.3 1.4 7.3 2.5 C 4.3 5.5 1.8 8.3 0 12 Z"
+                    fill={tailFillColor}
+                  />
+                </Svg>
+              )}
               {renderBubbleContent()}
             </LinearGradient>
           ) : (
@@ -8032,6 +8125,20 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
               dataSet={{ msgId: item.id }}
               {...({ "data-msg-id": item.id } as any)}
             >
+              {showBubbleTail && (
+                <Svg
+                  width={8}
+                  height={12}
+                  viewBox="0 0 8 12"
+                  style={{ position: "absolute", top: 0, ...(item.isMe ? { right: -7 } : { left: -7 }), zIndex: 2 }}
+                  pointerEvents="none"
+                >
+                  <Path
+                    d={item.isMe ? "M 0 0 L 6.8 0 C 8.1 0 8.3 1.4 7.3 2.5 C 4.3 5.5 1.8 8.3 0 12 Z" : "M 8 0 L 1.2 0 C -0.1 0 -0.3 1.4 0.7 2.5 C 3.7 5.5 6.2 8.3 8 12 Z"}
+                    fill={tailFillColor}
+                  />
+                </Svg>
+              )}
               {renderBubbleContent()}
             </View>
           )}
