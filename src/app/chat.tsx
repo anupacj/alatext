@@ -6375,23 +6375,23 @@ const createStyles = (isAmoled: boolean, theme: any, isDesktop: boolean = false)
   },
   messageContainerLeft: { justifyContent: "flex-start", alignItems: "flex-start" },
   messageContainerRight: { justifyContent: "flex-end", alignItems: "flex-end" },
-  avatarSlot: { width: 40, marginRight: 16 },
+  avatarSlot: { width: 28, marginRight: 8 },
   previewImage: { width: "100%", height: "100%", resizeMode: "cover" },
   dimOverlay: { ...StyleSheet.absoluteFill },
   emptyPreviewBox: { flex: 1, justifyContent: "center", alignItems: "center" },
-  messageAvatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: surface },
+  messageAvatar: { width: 28, height: 28, borderRadius: 14, backgroundColor: surface },
   avatarFallback: { justifyContent: "center", alignItems: "center" },
   messageContent: {
-    maxWidth: isDesktop ? "72%" : "80%",
+    maxWidth: isDesktop ? "68%" : "82%",
     minWidth: 0,
     flexShrink: 1,
   },
   messageContentLeft: { alignItems: "flex-start" },
   messageContentRight: { alignItems: "flex-end" },
-  messageSender: { color: text, fontSize: 14, fontWeight: "600", marginBottom: 4, fontFamily: "Josefin Sans" },
+  messageSender: { color: textMuted, fontSize: 12, fontWeight: "600", marginBottom: 3, marginLeft: 2, fontFamily: "Josefin Sans" },
   messageBubble: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
     borderRadius: 18,
     maxWidth: "100%",
     boxSizing: "border-box" as any,
@@ -6403,15 +6403,15 @@ const createStyles = (isAmoled: boolean, theme: any, isDesktop: boolean = false)
       overflowWrap: "anywhere",
     } as any) : {}),
   },
-  messageBubbleLeft: { backgroundColor: surface, borderBottomLeftRadius: 4 },
-  messageBubbleRight: { backgroundColor: accent, borderBottomRightRadius: 4 },
+  messageBubbleLeft: { backgroundColor: surface },
+  messageBubbleRight: { backgroundColor: accent },
   bubbleFlatTop: { borderTopRightRadius: 4 },
   bubbleFlatTopLeft: { borderTopLeftRadius: 4 },
   bubbleFlatBottom: { borderBottomLeftRadius: 4 },
   bubbleFlatBottomRight: { borderBottomRightRadius: 4 },
   messageText: {
-    fontSize: 16,
-    lineHeight: 22,
+    fontSize: 15,
+    lineHeight: 20,
     fontFamily: Platform.OS === "web" ? '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Segoe UI Emoji", "Segoe UI Symbol", "Apple Color Emoji", "Noto Color Emoji", sans-serif' : undefined,
     ...(Platform.OS === "web" ? ({
       userSelect: "none",
@@ -6425,24 +6425,23 @@ const createStyles = (isAmoled: boolean, theme: any, isDesktop: boolean = false)
   messageTextLeft: { color: text },
   messageTextRight: { color: text },
   msgMeta: { flexDirection: "row", alignItems: "center", marginTop: 4 },
-  timeText: { color: textMuted, fontSize: 12, fontWeight: "500", fontFamily: "Josefin Sans" },
-  checkIcon: { marginLeft: 4 },
+  timeText: { color: textMuted, fontSize: 10.5, fontWeight: "500", fontFamily: "Josefin Sans" },
+  checkIcon: { marginLeft: 3 },
   inlineImage: { maxWidth: 280, maxHeight: 320, minWidth: 140, minHeight: 100, width: "100%", height: "auto", borderRadius: 12, resizeMode: "cover" },
   replyQuote: {
     borderRadius: 8,
-    padding: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
     marginBottom: 4,
-    borderLeftWidth: 3,
+    borderLeftWidth: 3.5,
     borderLeftColor: accent,
-    backgroundColor: isAmoled ? "rgba(255,255,255,0.08)" : (theme.id === "light" ? "rgba(0,0,0,0.06)" : "rgba(0,0,0,0.2)"),
-    maxWidth: 240,
-    backdropFilter: "blur(12px)",
-    WebkitBackdropFilter: "blur(12px)",
+    backgroundColor: isAmoled ? "rgba(255,255,255,0.08)" : (theme.id === "light" ? "rgba(0,0,0,0.06)" : "rgba(0,0,0,0.20)"),
+    maxWidth: "100%",
   } as any,
-  replyQuoteLeft: { alignSelf: "flex-start" },
-  replyQuoteRight: { alignSelf: "flex-end" },
-  replyQuoteSender: { color: text, fontSize: 12, fontWeight: "700", marginBottom: 2, fontFamily: "Josefin Sans" },
-  replyQuoteText: { color: textMuted, fontSize: 13, fontFamily: "Josefin Sans" },
+  replyQuoteLeft: { alignSelf: "stretch" },
+  replyQuoteRight: { alignSelf: "stretch", backgroundColor: "rgba(0,0,0,0.18)" },
+  replyQuoteSender: { color: text, fontSize: 12, fontWeight: "700", marginBottom: 1, fontFamily: "Josefin Sans" },
+  replyQuoteText: { color: textMuted, fontSize: 12.5, fontFamily: "Josefin Sans" },
   messageActions: {
     position: "absolute",
     top: -2,
@@ -7557,12 +7556,15 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
   const activeFont = (rawFont && rawFont !== "system" ? rawFont : null) || chatSettings?.font_family;
   const isLove = (item.type === "text" || !item.type) && isLoveMessage(item.text);
 
+  const effectiveRadius = (item.type === "text" || !item.type) && item.reply_to_id ? Math.min(radius, 12) : radius;
+
   const bubbleStyles: any[] = [
-    styles.messageBubble, 
-    { borderRadius: radius, alignSelf: item.isMe ? "flex-end" : "flex-start" },
-    item.isMe 
-      ? { backgroundColor: item.type === "sticker" ? "transparent" : (gradientEnabled ? "transparent" : sentColor), borderBottomRightRadius: 4 } 
-      : { backgroundColor: item.type === "sticker" ? "transparent" : receivedColor, borderBottomLeftRadius: 4 },
+    styles.messageBubble,
+    { borderRadius: effectiveRadius, alignSelf: item.isMe ? "flex-end" : "flex-start" },
+    item.isMe
+      ? { backgroundColor: item.type === "sticker" ? "transparent" : (gradientEnabled ? "transparent" : sentColor) }
+      : { backgroundColor: item.type === "sticker" ? "transparent" : receivedColor },
+    (item.type === "text" || !item.type) && item.reply_to_id && { paddingTop: 5, paddingHorizontal: 5, paddingBottom: 6 },
     (item.type === "image" || item.type === "video") && { paddingHorizontal: 2, paddingVertical: 2 }, item.type === "sticker" && { paddingHorizontal: 0, paddingVertical: 0 },
     isLove && {
       backgroundColor: item.isMe ? "#f43f5e" : "#be123c",
@@ -7578,8 +7580,11 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
       shadowRadius: 8,
     },
   ];
-  if (item.isMe) { if (groupWithPrev) bubbleStyles.push({ borderTopRightRadius: 4 }); if (groupWithNext) bubbleStyles.push({ borderBottomRightRadius: 4 }); }
-  else { if (groupWithPrev) bubbleStyles.push({ borderTopLeftRadius: 4 }); if (groupWithNext) bubbleStyles.push({ borderBottomLeftRadius: 4 }); }
+  // WhatsApp-style corner tail on the first bubble of a consecutive turn; subsequent ones stay full rounded pills
+  if (!groupWithPrev && item.type !== "sticker") {
+    if (item.isMe) bubbleStyles.push({ borderTopRightRadius: 4 });
+    else bubbleStyles.push({ borderTopLeftRadius: 4 });
+  }
 
   const isRead = item.isMe && targetUser?.last_read_at && item.created_at_ts <= new Date(targetUser.last_read_at).getTime();
 
@@ -7706,30 +7711,103 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
     }
     const loveTextColor = isLove ? "#ffffff" : bubbleTextColor;
     const urlMatch = typeof item.text === "string" ? item.text.match(/https?:\/\/[^\s]+/i) : null;
+    const inlineTimeColor = isLove || item.isMe ? "rgba(255, 255, 255, 0.72)" : (theme.id === "light" ? "rgba(0,0,0,0.48)" : "rgba(255,255,255,0.55)");
+
     return (
       <View>
-        {renderFormattedContent(
-          typeof item.text === "string" ? item.text : (item.text ? JSON.stringify(item.text) : ""),
-          {
-            isShimmer,
-            baseStyle: [styles.messageText, item.isMe ? styles.messageTextRight : styles.messageTextLeft],
-            textColor: loveTextColor,
-            isMe: item.isMe,
-            fontFamily: activeFont,
-            isLove,
-          }
+        {item.reply_to_id && (
+          <TouchableOpacity
+            activeOpacity={0.75}
+            onPress={(e: any) => {
+              e?.stopPropagation?.();
+              if (item.reply_to_id && onScrollToMessage) {
+                onScrollToMessage(item.reply_to_id);
+              }
+            }}
+            style={[
+              styles.replyQuote,
+              item.isMe ? styles.replyQuoteRight : styles.replyQuoteLeft,
+              Platform.OS === "web" && ({ cursor: "pointer" } as any),
+            ]}
+          >
+            <Text style={[
+              styles.replyQuoteSender,
+              { color: item.isMe || isLove ? "#ffffff" : (theme.accent || "#34d399") },
+              chatSettings?.font_family && chatSettings.font_family !== "system" ? { fontFamily: chatSettings.font_family } : {}
+            ]}>
+              {item.reply_to_sender}
+            </Text>
+            {item.reply_to_content?.startsWith("http") ? (
+              item.reply_to_content.includes(".json") && Platform.OS === "web" ? (
+                <LottieSticker url={item.reply_to_content} size={36} />
+              ) : item.reply_to_content.includes(".webm") && Platform.OS === "web" ? (
+                <video
+                  src={item.reply_to_content}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  style={{ width: 36, height: 36, borderRadius: 4, marginTop: 2, objectFit: "cover", pointerEvents: "none" }}
+                />
+              ) : (
+                <Image source={{ uri: item.reply_to_content }} style={{ width: 36, height: 36, borderRadius: 4, marginTop: 2 }} resizeMode="cover" />
+              )
+            ) : (
+              <Text style={[styles.replyQuoteText, { color: item.isMe || isLove ? "rgba(255,255,255,0.78)" : theme.textMuted }]} numberOfLines={1}>
+                {item.reply_to_content}
+              </Text>
+            )}
+          </TouchableOpacity>
         )}
+        <View
+          style={[
+            {
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "flex-end",
+              justifyContent: "flex-end",
+            },
+            item.reply_to_id && { paddingHorizontal: 6 },
+          ]}
+        >
+          <View style={{ flexShrink: 1, marginRight: 6 }}>
+            {renderFormattedContent(
+              typeof item.text === "string" ? item.text : (item.text ? JSON.stringify(item.text) : ""),
+              {
+                isShimmer,
+                baseStyle: [styles.messageText, item.isMe ? styles.messageTextRight : styles.messageTextLeft],
+                textColor: loveTextColor,
+                isMe: item.isMe,
+                fontFamily: activeFont,
+                isLove,
+              }
+            )}
+          </View>
+          <View style={{ flexDirection: "row", alignItems: "center", marginLeft: "auto", paddingLeft: 2, marginBottom: -1 }}>
+            <Text style={[styles.timeText, { color: inlineTimeColor, lineHeight: 14 }]}>
+              {item.time}
+              {item.status === "sending" && <Text> <SendingDots /></Text>}
+              {item.status === "failed" && <Text style={{ color: "#fca5a5" }}> (failed)</Text>}
+            </Text>
+            {item.isMe && item.status !== "sending" && item.status !== "failed" && (
+              <SnappyCheckmark isRead={isRead} isAmoled={isAmoled} theme={theme} styles={styles} />
+            )}
+          </View>
+        </View>
         {urlMatch && (
           <TouchableOpacity
-            style={{
-              marginTop: 6,
-              padding: 8,
-              borderRadius: 10,
-              backgroundColor: isAmoled ? "rgba(255,255,255,0.08)" : (item.isMe ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.15)"),
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-            }}
+            style={[
+              {
+                marginTop: 6,
+                padding: 8,
+                borderRadius: 10,
+                backgroundColor: isAmoled ? "rgba(255,255,255,0.08)" : (item.isMe ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.15)"),
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+              },
+              item.reply_to_id && { marginHorizontal: 6 },
+            ]}
             onPress={() => {
               if (Platform.OS === "web" && typeof window !== "undefined") {
                 window.open(urlMatch[0], "_blank");
@@ -7835,7 +7913,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
         {...(!isDesktop && (Platform.OS !== "web" || (typeof window !== "undefined" && ("ontouchstart" in window || (navigator as any)?.maxTouchPoints > 0))) ? panResponder.panHandlers : {})}
       >
       <View
-        style={[styles.messageContainer, item.isMe ? styles.messageContainerRight : styles.messageContainerLeft, { marginBottom: groupWithNext ? 2 : 18 }]}
+        style={[styles.messageContainer, item.isMe ? styles.messageContainerRight : styles.messageContainerLeft, { marginBottom: groupWithNext ? 3 : 10 }]}
       >
         {!item.isMe && isGroup && (
           <View style={styles.avatarSlot}>
@@ -7886,7 +7964,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
               {item.sender}
             </Text>
           )}
-          {item.reply_to_id && (
+          {item.reply_to_id && item.type !== "text" && !!item.type && (
             <TouchableOpacity
               activeOpacity={0.75}
               onPress={(e: any) => {
@@ -7958,7 +8036,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
             </View>
           )}
 
-          {item.isMe && showMeta && (
+          {item.type !== "text" && !!item.type && item.isMe && showMeta && (
             <View style={styles.msgMeta}>
               <Text style={styles.timeText}>
                 {item.time} 
@@ -7970,7 +8048,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
               )}
             </View>
           )}
-          {!item.isMe && showMeta && <Text style={[styles.timeText, { alignSelf: "flex-start", marginTop: 4 }]}>{item.time}</Text>}
+          {item.type !== "text" && !!item.type && !item.isMe && showMeta && <Text style={[styles.timeText, { alignSelf: "flex-start", marginTop: 4 }]}>{item.time}</Text>}
           
           {isHovered && (
             <MessageHoverActions
