@@ -1201,6 +1201,7 @@ export default function ChatScreen() {
   const typingTimeoutRef = useRef<any>(null);
   const typingDebounceTimeoutRef = useRef<any>(null);
   const typingIdleTimeoutRef = useRef<any>(null);
+  const groupTypersRef = useRef<Map<string, { username: string; timer: any }>>(new Map());
   const handledResponsesRef = useRef<Set<string>>(new Set());
   const lastTypingSentRef = useRef<number>(0);
   const typingChannelRef = useRef<any>(null);
@@ -2061,6 +2062,7 @@ export default function ChatScreen() {
             text: contentText, type: payload.new.type || "text", created_at: payload.new.created_at || new Date().toISOString(),
             created_at_ts: validTs, time: timeStr,
             avatar: pd?.avatar_url || null, isMe: payload.new.sender_id === user?.id,
+            custom_font: payload.new.custom_font || null,
             reply_to_id: payload.new.reply_to_id, reply_to_content: payload.new.reply_to_content, reply_to_sender: payload.new.reply_to_sender,
           };
           if (nm.sender_id !== user?.id) {
@@ -2220,6 +2222,52 @@ export default function ChatScreen() {
         const p = payload?.payload;
         if (!p || p.user_id === user.id) return;
 
+        const syncGroupTypersDisplay = () => {
+          const entries = Array.from(groupTypersRef.current.values());
+          if (entries.length === 0) {
+            setIsTyping(false);
+            setGhostText(null);
+            setTypingUsername(null);
+          } else if (entries.length === 1) {
+            setIsTyping(true);
+            setTypingUsername(entries[0].username);
+          } else if (entries.length === 2) {
+            setIsTyping(true);
+            setGhostText(null);
+            setTypingUsername(`${entries[0].username} & ${entries[1].username}`);
+          } else {
+            setIsTyping(true);
+            setGhostText(null);
+            setTypingUsername(`${entries[0].username} + ${entries.length - 1} others`);
+          }
+        };
+
+        if (isGroup) {
+          const typerId = String(p.user_id);
+          const existing = groupTypersRef.current.get(typerId);
+          if (existing?.timer) clearTimeout(existing.timer);
+
+          if (p.is_typing === false) {
+            groupTypersRef.current.delete(typerId);
+            syncGroupTypersDisplay();
+            return;
+          }
+
+          const resolvedName = (p.username && p.username !== "Someone") ? p.username : "Member";
+          const expireTimer = setTimeout(() => {
+            groupTypersRef.current.delete(typerId);
+            syncGroupTypersDisplay();
+          }, 3500);
+          groupTypersRef.current.set(typerId, { username: resolvedName, timer: expireTimer });
+          syncGroupTypersDisplay();
+          if (groupTypersRef.current.size === 1 && p.ghost_text) {
+            setGhostText(p.ghost_text);
+          } else {
+            setGhostText(null);
+          }
+          return;
+        }
+
         // Explicit stop typing broadcast from sender (sent message, backspaced to empty, or blur)
         if (p.is_typing === false) {
           setIsTyping(false);
@@ -2232,12 +2280,7 @@ export default function ChatScreen() {
           return;
         }
 
-        let tUser = "";
-        if (!isGroup && targetUser) {
-          tUser = targetUser?.nickname || targetUser?.display_name || targetUser?.username || name || "Partner";
-        } else {
-          tUser = (p.username && p.username !== "Someone") ? p.username : (targetUser?.nickname || targetUser?.display_name || targetUser?.username || "Someone");
-        }
+        const tUser = targetUser?.nickname || targetUser?.display_name || targetUser?.username || name || "Partner";
         setTypingUsername(tUser);
         setIsTyping(true);
 
@@ -2482,6 +2525,8 @@ export default function ChatScreen() {
       if (typingDebounceTimeoutRef.current) clearTimeout(typingDebounceTimeoutRef.current);
       if (typingIdleTimeoutRef.current) clearTimeout(typingIdleTimeoutRef.current);
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      groupTypersRef.current.forEach((v) => { if (v.timer) clearTimeout(v.timer); });
+      groupTypersRef.current.clear();
       if (tChannel && user) {
         try {
           tChannel.send({
@@ -5883,6 +5928,7 @@ export default function ChatScreen() {
           onGroupUpdated={(updated) => {
             setGroupChatData((prev: any) => ({ ...prev, ...updated }));
           }}
+          onMembersChanged={(count) => setGroupMemberCount(count)}
           onOpenImageViewer={(url) => setImageViewerUrl(url)}
           radarDistanceKm={radarDistanceKm}
         />
@@ -7953,6 +7999,7 @@ const areMessageRowsEqual = (prev: any, next: any) => {
   if (prev.item.text !== next.item.text) return false;
   if (prev.item.status !== next.item.status) return false;
   if (prev.item.type !== next.item.type) return false;
+  if (prev.item.custom_font !== next.item.custom_font) return false;
   if (prev.item.custom_font !== next.item.custom_font) return false;
   if (prev.item.reply_to_id !== next.item.reply_to_id) return false;
   if (prev.index !== next.index) return false;

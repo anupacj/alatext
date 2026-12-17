@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback, useMemo } from "react";
 import {
   View, Text, StyleSheet, Modal, TouchableOpacity, Image,
   FlatList, TextInput, ActivityIndicator, Platform, ScrollView,
-  useWindowDimensions,
+  useWindowDimensions, Alert,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
@@ -58,6 +58,7 @@ interface ChatInfoModalProps {
   currentUserId: string;
   chatAvatar?: string | null;
   onGroupUpdated?: (updated: { name?: string; avatar_url?: string }) => void;
+  onMembersChanged?: (count: number) => void;
   onOpenImageViewer?: (url: string) => void;
   radarDistanceKm?: number | null;
 }
@@ -71,6 +72,7 @@ export default function ChatInfoModal({
   currentUserId,
   chatAvatar,
   onGroupUpdated,
+  onMembersChanged,
   onOpenImageViewer,
   radarDistanceKm,
 }: ChatInfoModalProps) {
@@ -155,8 +157,10 @@ export default function ChatInfoModal({
           };
         });
         setParticipants(formatted);
+        onMembersChanged?.(formatted.length);
       } else {
         setParticipants([]);
+        onMembersChanged?.(0);
       }
     } catch (e) {
       console.error("Error fetching group details:", e);
@@ -343,9 +347,26 @@ export default function ChatInfoModal({
     }
   };
 
+  const confirmAction = (title: string, message: string): Promise<boolean> => {
+    if (Platform.OS === "web") {
+      return Promise.resolve(window.confirm(message));
+    }
+    return new Promise((resolve) => {
+      Alert.alert(title, message, [
+        { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
+        { text: "Confirm", style: "destructive", onPress: () => resolve(true) },
+      ]);
+    });
+  };
+
   const addMember = async (userId: string) => {
     try {
-      await supabase.from("chat_participants").insert({ chat_id: chatId, user_id: userId });
+      const { error } = await supabase.from("chat_participants").insert({ chat_id: chatId, user_id: userId });
+      if (error) {
+        if (Platform.OS === "web") alert("Failed to add member: " + error.message);
+        else Alert.alert("Error", "Failed to add member.");
+        return;
+      }
       setAddingMember(false);
       setSearchQuery("");
       setSearchResults([]);
@@ -357,13 +378,21 @@ export default function ChatInfoModal({
 
   // Kick / remove member
   const handleRemoveMember = async (memberUserId: string, memberUsername: string) => {
-    if (Platform.OS === "web") {
-      const confirmRemove = window.confirm(`Remove @${memberUsername} from this group?`);
-      if (!confirmRemove) return;
-    }
+    if (!isCreator) return;
+    const confirmed = await confirmAction("Remove Member", `Remove @${memberUsername} from this group?`);
+    if (!confirmed) return;
     try {
-      await supabase.from("chat_participants").delete().eq("chat_id", chatId).eq("user_id", memberUserId);
-      setParticipants((prev) => prev.filter((p) => p.user_id !== memberUserId));
+      const { error } = await supabase.from("chat_participants").delete().eq("chat_id", chatId).eq("user_id", memberUserId);
+      if (error) {
+        if (Platform.OS === "web") alert("Failed to remove member: " + error.message);
+        else Alert.alert("Error", "Failed to remove member.");
+        return;
+      }
+      setParticipants((prev) => {
+        const next = prev.filter((p) => p.user_id !== memberUserId);
+        onMembersChanged?.(next.length);
+        return next;
+      });
     } catch (e) {
       console.error("Failed to remove member:", e);
     }
@@ -371,10 +400,8 @@ export default function ChatInfoModal({
 
   // Leave Group
   const handleLeaveGroup = async () => {
-    if (Platform.OS === "web") {
-      const confirmLeave = window.confirm("Are you sure you want to leave this group?");
-      if (!confirmLeave) return;
-    }
+    const confirmed = await confirmAction("Leave Group", "Are you sure you want to leave this group?");
+    if (!confirmed) return;
     try {
       await supabase.from("chat_participants").delete().eq("chat_id", chatId).eq("user_id", currentUserId);
       onClose();
@@ -386,12 +413,12 @@ export default function ChatInfoModal({
 
   // Delete Group completely
   const handleDeleteGroup = async () => {
-    if (Platform.OS === "web") {
-      const confirmDelete = window.confirm(
-        "Are you sure you want to delete this group forever? All messages and media will be erased for everyone."
-      );
-      if (!confirmDelete) return;
-    }
+    if (!isCreator) return;
+    const confirmed = await confirmAction(
+      "Delete Group Forever",
+      "Are you sure you want to delete this group forever? All messages and media will be erased for everyone."
+    );
+    if (!confirmed) return;
     try {
       // 1. Delete all images from Cloudflare R2
       const { data: images } = await supabase.from("messages").select("content").eq("chat_id", chatId).eq("type", "image");
@@ -515,8 +542,8 @@ export default function ChatInfoModal({
               </Text>
             </View>
 
-            {/* Kick Member Button (if creator or not self) */}
-            {!isSelf && (isCreator || true) && (
+            {/* Kick Member Button (creator only) */}
+            {!isSelf && isCreator && (
               <TouchableOpacity
                 style={styles.kickBtn}
                 onPress={() => handleRemoveMember(item.user_id, item.username)}
@@ -864,13 +891,15 @@ export default function ChatInfoModal({
                     </View>
                   )}
 
-                  {/* DANGER ZONE */}
-                  <View style={[styles.sectionContainer, { marginTop: 12, marginBottom: 40 }]}>
-                    <TouchableOpacity style={styles.deleteGroupBtn} onPress={handleDeleteGroup}>
-                      <Trash2 size={18} color="#f43f5e" style={{ marginRight: 8 }} />
-                      <Text style={styles.deleteGroupBtnText}>Delete Group Forever</Text>
-                    </TouchableOpacity>
-                  </View>
+                  {/* DANGER ZONE (creator only) */}
+                  {isCreator && (
+                    <View style={[styles.sectionContainer, { marginTop: 12, marginBottom: 40 }]}>
+                      <TouchableOpacity style={styles.deleteGroupBtn} onPress={handleDeleteGroup}>
+                        <Trash2 size={18} color="#f43f5e" style={{ marginRight: 8 }} />
+                        <Text style={styles.deleteGroupBtnText}>Delete Group Forever</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
                 </>
               ) : (
                 <>

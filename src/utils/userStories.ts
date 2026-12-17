@@ -120,6 +120,36 @@ export async function getStoredStories(currentUserId?: string): Promise<StoryIte
     });
 
     const merged = Array.from(storyMap.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+    const userIdsToResolve = Array.from(
+      new Set(
+        merged
+          .filter((s) => s.userId && s.userId !== "me" && (!s.userName || s.userName === "You" || !s.userAvatar))
+          .map((s) => s.userId)
+      )
+    );
+    if (userIdsToResolve.length > 0) {
+      try {
+        const { data: profs } = await supabase
+          .from("profiles")
+          .select("id, username, display_name, avatar_url")
+          .in("id", userIdsToResolve);
+        if (profs && profs.length > 0) {
+          const profMap = new Map(profs.map((p: any) => [p.id, p]));
+          merged.forEach((s) => {
+            const pr: any = profMap.get(s.userId);
+            if (pr) {
+              if (!s.userName || s.userName === "You") {
+                s.userName = pr.display_name || pr.username || s.userName;
+              }
+              if (!s.userAvatar && pr.avatar_url) {
+                s.userAvatar = pr.avatar_url;
+              }
+            }
+          });
+        }
+      } catch {}
+    }
+
     return merged;
   } catch {
     return [];

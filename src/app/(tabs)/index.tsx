@@ -675,15 +675,31 @@ export default function Home() {
           }
         }
 
+        let resolvedName =
+          (user?.user_metadata as any)?.nickname ||
+          user?.user_metadata?.display_name ||
+          user?.user_metadata?.username ||
+          "";
+        let resolvedAvatar = user?.user_metadata?.avatar_url;
+        if ((!resolvedName || !resolvedAvatar) && user?.id) {
+          try {
+            const { data: myProf } = await supabase
+              .from("profiles")
+              .select("username, display_name, avatar_url")
+              .eq("id", user.id)
+              .single();
+            if (myProf) {
+              if (!resolvedName) resolvedName = myProf.display_name || myProf.username || "";
+              if (!resolvedAvatar) resolvedAvatar = myProf.avatar_url || undefined;
+            }
+          } catch {}
+        }
+
         const newStory: StoryItem = {
           id: `story_${Date.now()}`,
           userId: user?.id || "me",
-          userName:
-            (user?.user_metadata as any)?.nickname ||
-            user?.user_metadata?.display_name ||
-            user?.user_metadata?.username ||
-            "You",
-          userAvatar: user?.user_metadata?.avatar_url,
+          userName: resolvedName || user?.email?.split("@")[0] || "User",
+          userAvatar: resolvedAvatar,
           mediaUrl: mediaUrl,
           timestamp: Date.now(),
           caption: "My moment ✨",
@@ -1154,7 +1170,7 @@ export default function Home() {
                       <Image source={{ uri: s.userAvatar }} style={webStyles.storyAuthorAvatar} />
                     )}
                     <Text style={webStyles.storyCardName} numberOfLines={1}>
-                      {s.userName}
+                      {s.userId === user?.id ? "You" : (s.userName && s.userName !== "You" ? s.userName : "Partner")}
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -1186,8 +1202,12 @@ export default function Home() {
                       <Image source={{ uri: s.userAvatar || s.mediaUrl }} style={{ width: 48, height: 48, borderRadius: 24 }} />
                     </View>
                     <View style={webStyles.chatInfoCol}>
-                      <Text style={[webStyles.contactNameText, { color: theme.text }]}>{s.userName}</Text>
-                      <Text style={[webStyles.previewText, { color: theme.textMuted }]}>{s.caption || "Tap to view update"}</Text>
+                      <Text style={[webStyles.contactNameText, { color: theme.text }]}>
+                        {s.userId === user?.id ? "You" : (s.userName && s.userName !== "You" ? s.userName : "Partner")}
+                      </Text>
+                      <Text style={[webStyles.previewText, { color: theme.textMuted }]}>
+                        {s.userId !== user?.id && s.caption === "My moment ✨" ? "Shared a moment ✨" : (s.caption || "Tap to view update")}
+                      </Text>
                     </View>
                     <Text style={[webStyles.timeAgoText, { color: theme.textMuted }]}>
                       {new Date(s.timestamp).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
@@ -1418,7 +1438,7 @@ export default function Home() {
                     <Image source={{ uri: activeStory.userAvatar }} style={{ width: 36, height: 36, borderRadius: 18 }} />
                   )}
                   <Text style={{ color: "#fff", fontWeight: "700", fontSize: 16, fontFamily: "Josefin Sans" }}>
-                    {activeStory.userName}
+                    {activeStory.userId === user?.id ? "You" : (activeStory.userName && activeStory.userName !== "You" ? activeStory.userName : "Partner")}
                   </Text>
                 </View>
                 <TouchableOpacity onPress={() => setActiveStory(null)}>
