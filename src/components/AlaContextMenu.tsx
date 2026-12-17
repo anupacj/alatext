@@ -60,16 +60,16 @@ export default function AlaContextMenu() {
   const slideAnim = useRef(new Animated.Value(-10)).current;
   const scaleAnim = useRef(new Animated.Value(0.96)).current;
 
-  const triggerAnimation = (posX: number, posY: number) => {
+  const triggerAnimation = (posX: number, posY: number, type: "app" | "message" = "app") => {
     const screenW = typeof window !== "undefined" ? window.innerWidth : 360;
     const screenH = typeof window !== "undefined" ? window.innerHeight : 640;
-    const cardW = 220;
-    const cardH = 320;
+    const cardW = 228;
+    const cardH = type === "message" ? 330 : 210;
 
-    if (posX + cardW > screenW - 12) posX = screenW - cardW - 12;
-    if (posY + cardH > screenH - 12) posY = screenH - cardH - 12;
+    if (posX + cardW > screenW - 14) posX = screenW - cardW - 14;
+    if (posY + cardH > screenH - 14) posY = screenH - cardH - 14;
 
-    setPos({ x: Math.max(12, posX), y: Math.max(12, posY) });
+    setPos({ x: Math.max(14, posX), y: Math.max(14, posY) });
     setVisible(true);
 
     opacityAnim.setValue(0);
@@ -135,7 +135,7 @@ export default function AlaContextMenu() {
       setMenuType("app");
       setMsgData(null);
       setIsGroupMsg(false);
-      triggerAnimation(e.clientX, e.clientY);
+      triggerAnimation(e.clientX, e.clientY, "app");
     };
 
     // Mobile touch long-press fallback for free background space outside message bubbles
@@ -167,7 +167,7 @@ export default function AlaContextMenu() {
         setMenuType("app");
         setMsgData(null);
         setIsGroupMsg(false);
-        triggerAnimation(bgStartX, bgStartY);
+        triggerAnimation(bgStartX, bgStartY, "app");
       }, 480);
     };
 
@@ -190,10 +190,11 @@ export default function AlaContextMenu() {
     const handleCustomMenu = (e: any) => {
       lastMenuOpenTime = Date.now();
       const { x, y, type, item, isGroup } = e.detail || {};
-      setMenuType(type || "app");
+      const resolvedType = type === "message" ? "message" : "app";
+      setMenuType(resolvedType);
       setMsgData(item || null);
       setIsGroupMsg(!!isGroup);
-      triggerAnimation(x || 100, y || 100);
+      triggerAnimation(x || 100, y || 100, resolvedType);
     };
 
     const handleClickOutside = (e?: any) => {
@@ -321,15 +322,15 @@ export default function AlaContextMenu() {
             opacity: opacityAnim,
             transform: [{ translateY: slideAnim }, { scale: scaleAnim }],
             backgroundColor: isAmoled
-              ? "rgba(10,10,12,0.92)"
+              ? "rgba(10, 10, 14, 0.68)"
               : theme.id === "light" || theme.id === "pink"
-              ? "rgba(255,255,255,0.92)"
-              : "rgba(24,25,28,0.90)",
+              ? "rgba(255, 255, 255, 0.74)"
+              : "rgba(22, 22, 28, 0.62)",
             borderColor: isAmoled
-              ? "rgba(255,255,255,0.18)"
-              : theme.id === "light"
-              ? "rgba(0,0,0,0.1)"
-              : "rgba(255,255,255,0.14)",
+              ? "rgba(255, 255, 255, 0.16)"
+              : theme.id === "light" || theme.id === "pink"
+              ? "rgba(0, 0, 0, 0.10)"
+              : "rgba(255, 255, 255, 0.16)",
             overflow: "hidden",
           },
         ]}
@@ -339,79 +340,118 @@ export default function AlaContextMenu() {
           experimentalBlurMethod="dimezisBlurView"
           blurReductionFactor={4}
           intensity={(Platform.OS as string) === "android" ? 50 : 30}
-          tint="dark"
+          tint={theme.id === "light" || theme.id === "pink" ? "light" : "dark"}
           style={StyleSheet.absoluteFill}
           pointerEvents="none"
         />
         {menuType === "message" && msgData ? (
           <>
-            {/* Message Action Header */}
-            <View style={{ paddingHorizontal: 10, paddingVertical: 4, marginBottom: 4 }}>
-              <Text style={{ fontSize: 11, fontWeight: "700", color: theme.accent, textTransform: "uppercase" }} numberOfLines={1}>
-                {msgData.isMe ? "Your Message" : msgData.sender}
+            {/* Quiet Message Preview Header */}
+            <View style={{ paddingHorizontal: 10, paddingTop: 6, paddingBottom: 8 }}>
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: "500",
+                  color: isAmoled ? "rgba(255,255,255,0.65)" : theme.textMuted,
+                }}
+                numberOfLines={1}
+              >
+                {msgData.text?.trim()
+                  ? msgData.text.trim()
+                  : msgData.type === "image"
+                  ? "Photo"
+                  : msgData.type === "video"
+                  ? "Video"
+                  : msgData.type === "audio"
+                  ? "Voice message"
+                  : "Message"}
+                {msgData.time ? ` · ${msgData.time}` : ""}
               </Text>
             </View>
+            <View
+              style={[
+                styles.divider,
+                {
+                  backgroundColor:
+                    theme.id === "light" || theme.id === "pink"
+                      ? "rgba(0,0,0,0.08)"
+                      : "rgba(255,255,255,0.09)",
+                },
+              ]}
+            />
 
             {/* Reply */}
             <TouchableOpacity style={styles.menuItem} onPress={() => handleMsgAction("reply")} activeOpacity={0.7}>
-              <Reply size={15} color={theme.accent} style={{ marginRight: 10 }} />
+              <Reply size={15} strokeWidth={1.5} color={isAmoled ? "#e5e7eb" : theme.textMuted} style={{ marginRight: 10 }} />
               <Text style={[styles.menuText, { color: isAmoled ? "#fff" : theme.text }]}>Reply</Text>
             </TouchableOpacity>
 
-            {/* Pin / Unpin */}
+            {/* Pin */}
             <TouchableOpacity style={styles.menuItem} onPress={() => handleMsgAction("pin")} activeOpacity={0.7}>
-              <Pin size={15} color={theme.textMuted} style={{ marginRight: 10 }} />
-              <Text style={[styles.menuText, { color: isAmoled ? "#fff" : theme.text }]}>Pin Message</Text>
+              <Pin size={15} strokeWidth={1.5} color={isAmoled ? "#e5e7eb" : theme.textMuted} style={{ marginRight: 10 }} />
+              <Text style={[styles.menuText, { color: isAmoled ? "#fff" : theme.text }]}>Pin message</Text>
             </TouchableOpacity>
 
             {/* Save to Memories (DMs only) */}
             {!isGroupMsg && (
               <TouchableOpacity style={styles.menuItem} onPress={() => handleMsgAction("save_memory")} activeOpacity={0.7}>
-                <Heart size={15} color="#ec4899" style={{ marginRight: 10 }} />
-                <Text style={[styles.menuText, { color: isAmoled ? "#fff" : theme.text }]}>Save to Memories</Text>
+                <Heart size={15} strokeWidth={1.5} color={isAmoled ? "#e5e7eb" : theme.textMuted} style={{ marginRight: 10 }} />
+                <Text style={[styles.menuText, { color: isAmoled ? "#fff" : theme.text }]}>Save to memories</Text>
               </TouchableOpacity>
             )}
 
             {/* Pin to Notes & Vault (DMs only) */}
             {!isGroupMsg && (
               <TouchableOpacity style={styles.menuItem} onPress={() => handleMsgAction("save_note")} activeOpacity={0.7}>
-                <FileText size={15} color="#3b82f6" style={{ marginRight: 10 }} />
-                <Text style={[styles.menuText, { color: isAmoled ? "#fff" : theme.text }]}>Pin to Notes & Vault</Text>
+                <FileText size={15} strokeWidth={1.5} color={isAmoled ? "#e5e7eb" : theme.textMuted} style={{ marginRight: 10 }} />
+                <Text style={[styles.menuText, { color: isAmoled ? "#fff" : theme.text }]}>Save to notes</Text>
               </TouchableOpacity>
             )}
 
             {/* Copy Text */}
             <TouchableOpacity style={styles.menuItem} onPress={handleCopyText} activeOpacity={0.7}>
               {copied ? (
-                <Check size={15} color="#22c55e" style={{ marginRight: 10 }} />
+                <Check size={15} strokeWidth={1.5} color="#22c55e" style={{ marginRight: 10 }} />
               ) : (
-                <Copy size={15} color={theme.textMuted} style={{ marginRight: 10 }} />
+                <Copy size={15} strokeWidth={1.5} color={isAmoled ? "#e5e7eb" : theme.textMuted} style={{ marginRight: 10 }} />
               )}
               <Text style={[styles.menuText, { color: copied ? "#22c55e" : isAmoled ? "#fff" : theme.text }]}>
-                {copied ? "Copied!" : "Copy Text"}
+                {copied ? "Copied" : "Copy text"}
               </Text>
             </TouchableOpacity>
+
+            <View
+              style={[
+                styles.divider,
+                {
+                  backgroundColor:
+                    theme.id === "light" || theme.id === "pink"
+                      ? "rgba(0,0,0,0.08)"
+                      : "rgba(255,255,255,0.09)",
+                },
+              ]}
+            />
 
             {msgData.isMe ? (
               <>
                 {/* Edit Message */}
                 <TouchableOpacity style={styles.menuItem} onPress={() => handleMsgAction("edit")} activeOpacity={0.7}>
-                  <Edit2 size={15} color={theme.textMuted} style={{ marginRight: 10 }} />
-                  <Text style={[styles.menuText, { color: isAmoled ? "#fff" : theme.text }]}>Edit Message</Text>
+                  <Edit2 size={15} strokeWidth={1.5} color={isAmoled ? "#e5e7eb" : theme.textMuted} style={{ marginRight: 10 }} />
+                  <Text style={[styles.menuText, { color: isAmoled ? "#fff" : theme.text }]}>Edit message</Text>
                 </TouchableOpacity>
 
                 {/* Delete Message */}
                 <TouchableOpacity style={styles.menuItem} onPress={() => handleMsgAction("delete")} activeOpacity={0.7}>
-                  <Trash2 size={15} color="#f43f5e" style={{ marginRight: 10 }} />
-                  <Text style={[styles.menuText, { color: "#f43f5e", fontWeight: "600" }]}>Delete Message</Text>
+                  <Trash2 size={15} strokeWidth={1.5} color="#f43f5e" style={{ marginRight: 10 }} />
+                  <Text style={[styles.menuText, { color: "#f43f5e", fontWeight: "500" }]}>Delete message</Text>
                 </TouchableOpacity>
               </>
             ) : (
               <>
                 {/* View Sender Profile */}
                 <TouchableOpacity style={styles.menuItem} onPress={() => handleMsgAction("profile")} activeOpacity={0.7}>
-                  <User size={15} color={theme.textMuted} style={{ marginRight: 10 }} />
-                  <Text style={[styles.menuText, { color: isAmoled ? "#fff" : theme.text }]}>View Sender Info</Text>
+                  <User size={15} strokeWidth={1.5} color={isAmoled ? "#e5e7eb" : theme.textMuted} style={{ marginRight: 10 }} />
+                  <Text style={[styles.menuText, { color: isAmoled ? "#fff" : theme.text }]}>Sender info</Text>
                 </TouchableOpacity>
               </>
             )}
@@ -420,50 +460,70 @@ export default function AlaContextMenu() {
           <>
             {/* Standard App Menu */}
             <TouchableOpacity style={styles.menuItem} onPress={handleRefresh} activeOpacity={0.7}>
-              <RotateCw size={15} color={theme.accent} style={{ marginRight: 10 }} />
-              <Text style={[styles.menuText, { color: isAmoled ? "#fff" : theme.text }]}>Refresh Chat & Data</Text>
+              <RotateCw size={15} strokeWidth={1.5} color={isAmoled ? "#e5e7eb" : theme.textMuted} style={{ marginRight: 10 }} />
+              <Text style={[styles.menuText, { color: isAmoled ? "#fff" : theme.text }]}>Refresh</Text>
             </TouchableOpacity>
 
             {isPinEnabled && !!realPin && (
               <TouchableOpacity style={styles.menuItem} onPress={handleLock} activeOpacity={0.7}>
-                <Lock size={15} color="#f43f5e" style={{ marginRight: 10 }} />
-                <Text style={[styles.menuText, { color: "#f43f5e", fontWeight: "600" }]}>Lock App (AlaPin)</Text>
+                <Lock size={15} strokeWidth={1.5} color="#f43f5e" style={{ marginRight: 10 }} />
+                <Text style={[styles.menuText, { color: "#f43f5e", fontWeight: "500" }]}>Lock app</Text>
               </TouchableOpacity>
             )}
 
             <TouchableOpacity style={styles.menuItem} onPress={toggleFullscreen} activeOpacity={0.7}>
               {isFullscreen ? (
-                <Minimize2 size={15} color={theme.accent} style={{ marginRight: 10 }} />
+                <Minimize2 size={15} strokeWidth={1.5} color={isAmoled ? "#e5e7eb" : theme.textMuted} style={{ marginRight: 10 }} />
               ) : (
-                <Maximize2 size={15} color={theme.textMuted} style={{ marginRight: 10 }} />
+                <Maximize2 size={15} strokeWidth={1.5} color={isAmoled ? "#e5e7eb" : theme.textMuted} style={{ marginRight: 10 }} />
               )}
               <Text style={[styles.menuText, { color: isAmoled ? "#fff" : theme.text }]}>
-                {isFullscreen ? "Exit Fullscreen" : "Fullscreen Mode"}
+                {isFullscreen ? "Exit fullscreen" : "Fullscreen"}
               </Text>
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.menuItem} onPress={handleGoHome} activeOpacity={0.7}>
-              <MessageSquare size={15} color={theme.textMuted} style={{ marginRight: 10 }} />
-              <Text style={[styles.menuText, { color: isAmoled ? "#fff" : theme.text }]}>Go to Home</Text>
+              <MessageSquare size={15} strokeWidth={1.5} color={isAmoled ? "#e5e7eb" : theme.textMuted} style={{ marginRight: 10 }} />
+              <Text style={[styles.menuText, { color: isAmoled ? "#fff" : theme.text }]}>Home</Text>
             </TouchableOpacity>
 
-            <View style={[styles.divider, { backgroundColor: isAmoled ? "#333" : "rgba(255,255,255,0.08)" }]} />
+            <View
+              style={[
+                styles.divider,
+                {
+                  backgroundColor:
+                    theme.id === "light" || theme.id === "pink"
+                      ? "rgba(0,0,0,0.08)"
+                      : "rgba(255,255,255,0.09)",
+                },
+              ]}
+            />
 
             {/* Minimalist Theme Selector */}
             <View style={styles.themeRow}>
               <View style={{ flexDirection: "row", alignItems: "center" }}>
-                <Palette size={14} color={theme.accent} style={{ marginRight: 6 }} />
+                <Palette size={14} strokeWidth={1.5} color={isAmoled ? "#e5e7eb" : theme.textMuted} style={{ marginRight: 8 }} />
                 <Text style={[styles.themeLabel, { color: isAmoled ? "#aaa" : theme.textMuted }]}>Theme</Text>
               </View>
-              <View style={styles.themeSelector}>
+              <View
+                style={[
+                  styles.themeSelector,
+                  {
+                    backgroundColor:
+                      theme.id === "light" || theme.id === "pink"
+                        ? "rgba(0,0,0,0.06)"
+                        : "rgba(255,255,255,0.08)",
+                  },
+                ]}
+              >
                 <TouchableOpacity onPress={() => handleNextTheme("prev")} style={styles.arrowBtn} activeOpacity={0.7}>
-                  <ChevronLeft size={14} color={isAmoled ? "#fff" : theme.text} />
+                  <ChevronLeft size={14} strokeWidth={1.5} color={isAmoled ? "#fff" : theme.text} />
                 </TouchableOpacity>
-                <Text style={[styles.themeValueText, { color: theme.accent }]}>
+                <Text style={[styles.themeValueText, { color: isAmoled ? "#fff" : theme.text }]}>
                   {THEME_LIST[currentThemeIdx >= 0 ? currentThemeIdx : 0].label}
                 </Text>
                 <TouchableOpacity onPress={() => handleNextTheme("next")} style={styles.arrowBtn} activeOpacity={0.7}>
-                  <ChevronRight size={14} color={isAmoled ? "#fff" : theme.text} />
+                  <ChevronRight size={14} strokeWidth={1.5} color={isAmoled ? "#fff" : theme.text} />
                 </TouchableOpacity>
               </View>
             </View>
@@ -483,11 +543,18 @@ const styles = StyleSheet.create({
     bottom: 0,
     zIndex: 99999,
     elevation: 100,
-    ...(Platform.OS === "web" ? ({ touchAction: "none" } as any) : {}),
+    backgroundColor: "rgba(0, 0, 0, 0.22)",
+    ...(Platform.OS === "web"
+      ? ({
+          touchAction: "none",
+          backdropFilter: "blur(2px)",
+          WebkitBackdropFilter: "blur(2px)",
+        } as any)
+      : {}),
   },
   menuCard: {
     position: (Platform.OS === "web" ? "fixed" : "absolute") as any,
-    width: 220,
+    width: 228,
     borderRadius: 16,
     paddingVertical: 6,
     paddingHorizontal: 6,
@@ -495,26 +562,31 @@ const styles = StyleSheet.create({
     zIndex: 100000,
     elevation: 101,
     shadowColor: "#000",
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.35,
-    shadowRadius: 16,
-    backdropFilter: "blur(24px)",
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.38,
+    shadowRadius: 24,
+    ...(Platform.OS === "web"
+      ? ({
+          backdropFilter: "blur(28px) saturate(190%)",
+          WebkitBackdropFilter: "blur(28px) saturate(190%)",
+        } as any)
+      : {}),
   } as any,
   menuItem: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 8,
+    paddingVertical: 9,
     paddingHorizontal: 10,
-    borderRadius: 10,
+    borderRadius: 12,
   },
   menuText: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: "500",
   },
   divider: {
     height: 1,
     marginVertical: 4,
-    marginHorizontal: 6,
+    marginHorizontal: 8,
   },
   themeRow: {
     flexDirection: "row",
@@ -524,24 +596,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   themeLabel: {
-    fontSize: 12,
-    fontWeight: "600",
+    fontSize: 12.5,
+    fontWeight: "500",
   },
   themeSelector: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    backgroundColor: "rgba(255,255,255,0.06)",
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: 8,
+    gap: 2,
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+    borderRadius: 10,
   },
   arrowBtn: {
-    padding: 2,
+    padding: 5,
+    borderRadius: 8,
   },
   themeValueText: {
-    fontSize: 12,
-    fontWeight: "700",
+    fontSize: 12.5,
+    fontWeight: "600",
     minWidth: 54,
     textAlign: "center",
   },
