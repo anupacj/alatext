@@ -204,13 +204,19 @@ export const FONT_OPTIONS = [
 export type SettingsTab = "profile" | "appearance" | "wallpaper" | "sound" | "notch" | "danger";
 
 export const SETTINGS_TABS: { id: SettingsTab; label: string; icon: any; subtitle: string }[] = [
-  { id: "profile", label: "Secret PFP & Name", icon: Lock, subtitle: "Chat photo & nickname" },
-  { id: "appearance", label: "Themes & Bubbles", icon: Sparkles, subtitle: "Colors, shapes & fonts" },
-  { id: "wallpaper", label: "Wallpaper Deck", icon: Layers, subtitle: "Collections, moods & effects" },
-  { id: "sound", label: "Sounds & Icons", icon: Volume2, subtitle: "Chimes & send button" },
-  { id: "notch", label: "Dynamic Island & Notch", icon: Smartphone, subtitle: "Camera cutout, pill & tuner" },
-  { id: "danger", label: "Alerts & Danger", icon: AlertTriangle, subtitle: "Broadcast & delete" },
+  { id: "profile", label: "Profile", icon: Lock, subtitle: "Chat photo & nickname" },
+  { id: "appearance", label: "Themes", icon: Palette, subtitle: "Colors, shapes & fonts" },
+  { id: "wallpaper", label: "Wallpapers", icon: Layers, subtitle: "Collections & effects" },
+  { id: "sound", label: "Sounds", icon: Volume2, subtitle: "Message chime" },
+  { id: "notch", label: "Island", icon: Smartphone, subtitle: "Cutout & tuner" },
+  { id: "danger", label: "Danger", icon: AlertTriangle, subtitle: "Alerts & delete chat" },
 ];
+
+const isMachineFilename = (s?: string): boolean =>
+  !s || /^\d{5,}$/.test(s.trim()) || /^[a-f0-9_-]{12,}$/i.test(s.trim());
+
+const getDisplaySlotName = (name?: string, idx?: number): string =>
+  isMachineFilename(name) ? `Wallpaper ${(idx ?? 0) + 1}` : name!.trim();
 
 interface ChatSettingsModalProps {
   visible: boolean;
@@ -770,8 +776,9 @@ export default function ChatSettingsModal({
             }
           } catch (e) {}
 
-          const cleanName = item.name
-            ? item.name.replace(/\.[^/.]+$/, "").substring(0, 30)
+          const rawBase = item.name ? item.name.replace(/\.[^/.]+$/, "") : "";
+          const cleanName = !isMachineFilename(rawBase)
+            ? rawBase.substring(0, 30)
             : `Wallpaper ${baseCount + i + 1}`;
 
           uploadedSlots.push({
@@ -1233,18 +1240,6 @@ export default function ChatSettingsModal({
           </View>
         ) : null}
       </View>
-
-      <View style={[styles.sectionCard, { flexDirection: "row", alignItems: "flex-start", gap: 12 }]}>
-        <Lock size={16} strokeWidth={1.5} color={theme.textMuted} style={{ marginTop: 2 }} />
-        <View style={{ flex: 1 }}>
-          <Text style={{ color: theme.text, fontSize: 13, fontWeight: "600", marginBottom: 4 }}>
-            Private to this conversation
-          </Text>
-          <Text style={{ color: theme.textMuted, fontSize: 12, lineHeight: 18 }}>
-            Your secret photo, nickname, wallpaper deck, and bubble colors stay strictly inside this chat.
-          </Text>
-        </View>
-      </View>
     </View>
   );
 
@@ -1254,38 +1249,43 @@ export default function ChatSettingsModal({
     const smartColors = getSmartBubbleColors(activeSlot);
     return (
       <View>
-        {/* WALLPAPER-MATCHED BUBBLES */}
+        {/* LIVE CHAT BUBBLE PREVIEW & WALLPAPER MATCH */}
         <View style={styles.smartMatchBanner}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               <Palette size={16} strokeWidth={1.5} color={theme.textMuted} />
-              <Text style={styles.smartMatchTitle}>Wallpaper-matched theme</Text>
+              <Text style={styles.smartMatchTitle}>Bubble preview</Text>
             </View>
             <View style={styles.smartBadgePill}>
               <Text style={styles.smartBadgeText} numberOfLines={1}>{activeSlot.name}</Text>
             </View>
           </View>
 
-          <View style={styles.smartPreviewRow}>
-            <View style={styles.smartPreviewBubbleCol}>
-              <Text style={styles.smartPreviewLabel}>Sent</Text>
-              <View style={[styles.smartColorSwatch, { backgroundColor: smartColors.sent }]}>
-                <Text style={styles.smartSwatchHex}>{smartColors.sent}</Text>
-              </View>
+          <View
+            style={{
+              backgroundColor: isDark ? "rgba(0,0,0,0.28)" : "rgba(0,0,0,0.04)",
+              borderRadius: shapeRadius ? Math.min(shapeRadius, 12) : 10,
+              padding: 12,
+              gap: 8,
+            }}
+          >
+            <View style={{ alignSelf: "flex-start", maxWidth: "78%", backgroundColor: autoMatchBubbles ? smartColors.received : bubbleColorReceived, paddingHorizontal: 12, paddingVertical: 8, borderRadius: shapeRadius }}>
+              <Text style={{ color: "#ffffff", fontSize: 13, fontFamily: fontFamily !== "system" ? fontFamily : undefined }}>
+                Hey, how do these colors look?
+              </Text>
             </View>
-            <View style={styles.smartPreviewBubbleCol}>
-              <Text style={styles.smartPreviewLabel}>Received</Text>
-              <View style={[styles.smartColorSwatch, { backgroundColor: smartColors.received }]}>
-                <Text style={styles.smartSwatchHex}>{smartColors.received}</Text>
-              </View>
+            <View style={{ alignSelf: "flex-end", maxWidth: "78%", backgroundColor: autoMatchBubbles ? smartColors.sent : bubbleColorSent, paddingHorizontal: 12, paddingVertical: 8, borderRadius: shapeRadius }}>
+              <Text style={{ color: "#ffffff", fontSize: 13, fontFamily: fontFamily !== "system" ? fontFamily : undefined }}>
+                Matches the wallpaper cleanly
+              </Text>
             </View>
           </View>
 
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 12 }}>
             <Text style={{ color: theme.textMuted, fontSize: 12, flex: 1, marginRight: 12 }}>
               {autoMatchBubbles
-                ? "Updates bubble colors when wallpaper changes"
-                : "Manual bubble colors active"}
+                ? "Auto-matches active wallpaper"
+                : "Using manual colors below"}
             </Text>
             <TouchableOpacity
               style={[styles.smallTogglePill, autoMatchBubbles && styles.smallTogglePillActive]}
@@ -1299,7 +1299,7 @@ export default function ChatSettingsModal({
               }}
             >
               <Text style={[styles.smallTogglePillText, autoMatchBubbles && { color: "#fff" }]}>
-                {autoMatchBubbles ? "Auto-match on" : "Turn on"}
+                {autoMatchBubbles ? "Auto-match on" : "Match wallpaper"}
               </Text>
             </TouchableOpacity>
           </View>
@@ -1508,41 +1508,36 @@ export default function ChatSettingsModal({
           Select or create a collection. Changes update both screens.
         </Text>
 
-        {/* 1. WALLPAPER GROUP SELECTOR PILLS */}
-        <View style={styles.groupSelectorBar}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.groupScrollContent}>
-            {(deck.groups || []).map((group) => {
-              const isGroupActive = selectedGroupId === group.id;
-              const hasActiveWallpaper = group.slots?.some(s => s.id === deck.activeSlotId);
-              return (
-                <TouchableOpacity
-                  key={group.id}
-                  style={[styles.groupPill, isGroupActive && styles.groupPillActive]}
-                  onPress={() => handleSelectGroup(group.id)}
-                  activeOpacity={0.7}
-                >
-                  <Text style={styles.groupPillIcon}>{group.icon}</Text>
-                  <Text style={[styles.groupPillName, isGroupActive && styles.groupPillNameActive]}>
-                    {group.name}
-                  </Text>
-                  <View style={[styles.groupCountBadge, isGroupActive && { backgroundColor: "rgba(255,255,255,0.25)" }]}>
-                    <Text style={[styles.groupCountText, isGroupActive && { color: "#fff" }]}>
-                      {group.slots?.length || 0}
-                    </Text>
-                  </View>
-                  {hasActiveWallpaper && <View style={styles.activePillDot} />}
-                </TouchableOpacity>
-              );
-            })}
-            <TouchableOpacity
-              style={styles.newGroupBtn}
-              onPress={() => setNewGroupModalVisible(true)}
-              activeOpacity={0.7}
-            >
-              <Plus size={14} color={theme.textMuted} />
-              <Text style={styles.newGroupBtnText}>New Collection</Text>
-            </TouchableOpacity>
-          </ScrollView>
+        {/* 1. WALLPAPER GROUP SELECTOR CHIPS (WRAPPED SO ACTIVE COLLECTION IS ALWAYS VISIBLE) */}
+        <View style={[styles.groupSelectorBar, { flexDirection: "row", flexWrap: "wrap", gap: 8 }]}>
+          {(deck.groups || []).map((group) => {
+            const isGroupActive = selectedGroupId === group.id;
+            const hasActiveWallpaper = group.slots?.some(s => s.id === deck.activeSlotId);
+            return (
+              <TouchableOpacity
+                key={group.id}
+                style={[styles.groupPill, isGroupActive && styles.groupPillActive]}
+                onPress={() => handleSelectGroup(group.id)}
+                activeOpacity={0.7}
+              >
+                {hasActiveWallpaper && <View style={styles.activePillDot} />}
+                <Text style={[styles.groupPillName, isGroupActive && styles.groupPillNameActive]}>
+                  {group.name}
+                </Text>
+                <Text style={[styles.groupCountText, { fontVariant: ["tabular-nums"] }, isGroupActive && { color: "rgba(255,255,255,0.85)" }]}>
+                  {group.slots?.length || 0}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+          <TouchableOpacity
+            style={styles.newGroupBtn}
+            onPress={() => setNewGroupModalVisible(true)}
+            activeOpacity={0.7}
+          >
+            <Plus size={14} strokeWidth={1.5} color={theme.textMuted} />
+            <Text style={styles.newGroupBtnText}>New collection</Text>
+          </TouchableOpacity>
         </View>
 
         {/* Hidden Multi-file input for Web */}
@@ -1557,68 +1552,96 @@ export default function ChatSettingsModal({
           />
         )}
 
-        {/* Drag & Drop Hero Zone / Quick Multi-Add Banner */}
-        <View
-          // @ts-ignore
-          onDragOver={(e: any) => {
-            if (Platform.OS === "web") {
-              e.preventDefault();
-              e.stopPropagation();
-              setIsDraggingOver(true);
-            }
-          }}
-          onDragEnter={(e: any) => {
-            if (Platform.OS === "web") {
-              e.preventDefault();
-              e.stopPropagation();
-              setIsDraggingOver(true);
-            }
-          }}
-          onDragLeave={(e: any) => {
-            if (Platform.OS === "web") {
-              e.preventDefault();
-              e.stopPropagation();
-              setIsDraggingOver(false);
-            }
-          }}
-          onDrop={handleWebDrop}
-          style={[
-            styles.dropZoneContainer,
-            isDraggingOver && styles.dropZoneContainerActive,
-          ]}
-        >
-          <TouchableOpacity
-            style={styles.dropZoneInner}
-            onPress={triggerMultiPicker}
-            activeOpacity={0.8}
-            disabled={uploadingMulti}
+        {/* Upload Zone: Dropzone on desktop, compact action bar on mobile */}
+        {isDesktop ? (
+          <View
+            // @ts-ignore
+            onDragOver={(e: any) => {
+              if (Platform.OS === "web") {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDraggingOver(true);
+              }
+            }}
+            onDragEnter={(e: any) => {
+              if (Platform.OS === "web") {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDraggingOver(true);
+              }
+            }}
+            onDragLeave={(e: any) => {
+              if (Platform.OS === "web") {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDraggingOver(false);
+              }
+            }}
+            onDrop={handleWebDrop}
+            style={[
+              styles.dropZoneContainer,
+              isDraggingOver && styles.dropZoneContainerActive,
+            ]}
           >
-            <View style={[styles.dropZoneIconCircle, isDraggingOver && { backgroundColor: theme.accent || "#5865F2" }]}>
+            <TouchableOpacity
+              style={styles.dropZoneInner}
+              onPress={triggerMultiPicker}
+              activeOpacity={0.8}
+              disabled={uploadingMulti}
+            >
+              <View style={[styles.dropZoneIconCircle, isDraggingOver && { backgroundColor: theme.accent || "#5865F2" }]}>
+                {uploadingMulti ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <Upload size={18} strokeWidth={1.5} color={isDraggingOver ? "#fff" : (theme.accent || "#5865F2")} />
+                )}
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.dropZoneTitle, { color: isDraggingOver ? (theme.accent || "#5865F2") : theme.text }]}>
+                  {uploadingMulti
+                    ? (multiUploadStatus || "Uploading wallpapers...")
+                    : isDraggingOver
+                    ? `Drop images to add to ${activeGroup.name}`
+                    : "Drop images here or browse"}
+                </Text>
+                <Text style={{ color: theme.textMuted, fontSize: 11, marginTop: 2, fontFamily: "Josefin Sans" }}>
+                  {uploadingMulti
+                    ? "Uploading to R2 and extracting colors"
+                    : `Multiple PNG, JPG, or WebP files · Adds to ${activeGroup.name}`}
+                </Text>
+              </View>
+              <View style={styles.browsePill}>
+                <Text style={styles.browsePillText}>Browse</Text>
+              </View>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={{ flexDirection: "row", gap: 8, marginBottom: 16 }}>
+            <TouchableOpacity
+              style={[styles.uploadMultiBtn, { flex: 1, justifyContent: "center", paddingVertical: 10, backgroundColor: theme.accent || "#5865F2", borderColor: theme.accent || "#5865F2" }]}
+              onPress={triggerMultiPicker}
+              disabled={uploadingMulti}
+              activeOpacity={0.8}
+            >
               {uploadingMulti ? (
-                <ActivityIndicator size="small" color="#fff" />
+                <ActivityIndicator size="small" color="#ffffff" />
               ) : (
-                <Upload size={18} color={isDraggingOver ? "#fff" : (theme.accent || "#5865F2")} />
+                <Upload size={15} strokeWidth={1.5} color="#ffffff" />
               )}
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.dropZoneTitle, { color: isDraggingOver ? (theme.accent || "#5865F2") : theme.text }]}>
-                {uploadingMulti
-                  ? (multiUploadStatus || "Uploading wallpapers...")
-                  : isDraggingOver
-                  ? `Drop images to add to ${activeGroup.name}`
-                  : "Drop images here or browse"}
+              <Text style={[styles.uploadMultiBtnText, { color: "#ffffff" }]}>
+                {uploadingMulti ? (multiUploadStatus || "Uploading...") : "Upload wallpapers"}
               </Text>
-              <Text style={{ color: theme.textMuted, fontSize: 11, marginTop: 2, fontFamily: "Josefin Sans" }}>
-                {uploadingMulti
-                  ? "Uploading to R2 and extracting colors"
-                  : `Multiple PNG, JPG, or WebP files · Adds to ${activeGroup.name}`}
-              </Text>
-            </View>
-            <View style={styles.browsePill}>
-              <Text style={styles.browsePillText}>Browse</Text>
-            </View>
-          </TouchableOpacity>
-        </View>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.uploadMultiBtn, { paddingVertical: 10, paddingHorizontal: 12 }]}
+              onPress={() => handleAddNewSlotToGroup(activeGroup.id)}
+              activeOpacity={0.7}
+            >
+              <Plus size={15} strokeWidth={1.5} color={theme.text} />
+              <Text style={styles.uploadMultiBtnText}>Empty slot</Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* 2. WALLPAPER CAROUSEL FOR SELECTED GROUP */}
         <View style={{ marginBottom: 16 }}>
@@ -1626,24 +1649,15 @@ export default function ChatSettingsModal({
             <Text style={{ color: theme.textMuted, fontSize: 12, fontWeight: "500", fontVariant: ["tabular-nums"] }}>
               {activeGroup.name} · {activeGroup.slots?.length || 0}
             </Text>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <TouchableOpacity
-                style={styles.uploadMultiBtn}
-                onPress={triggerMultiPicker}
-                disabled={uploadingMulti}
-                activeOpacity={0.7}
-              >
-                <Upload size={13} strokeWidth={1.5} color={theme.text} />
-                <Text style={styles.uploadMultiBtnText}>Add multiple</Text>
-              </TouchableOpacity>
+            {isDesktop && (
               <TouchableOpacity
                 style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
                 onPress={() => handleAddNewSlotToGroup(activeGroup.id)}
               >
                 <Plus size={14} strokeWidth={1.5} color={theme.accent || "#5865F2"} />
-                <Text style={{ color: theme.accent || "#5865F2", fontSize: 12, fontWeight: "600" }}>Add slot</Text>
+                <Text style={{ color: theme.accent || "#5865F2", fontSize: 12, fontWeight: "600" }}>Empty slot</Text>
               </TouchableOpacity>
-            </View>
+            )}
           </View>
 
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 6 }}>
@@ -1673,7 +1687,7 @@ export default function ChatSettingsModal({
 
                   {/* Top status badges */}
                   <View style={styles.deckSlotHeader}>
-                    <Text style={styles.deckSlotNumber}>#{idx + 1}</Text>
+                    <Text style={[styles.deckSlotNumber, { fontVariant: ["tabular-nums"] }]}>#{idx + 1}</Text>
                     {isActive && (
                       <View style={styles.activeDotBadge}>
                         <View style={styles.activeDot} />
@@ -1681,34 +1695,6 @@ export default function ChatSettingsModal({
                       </View>
                     )}
                   </View>
-
-                  {/* Reorder controls on card */}
-                  {(activeGroup.slots?.length || 0) > 1 && (
-                    <View style={styles.cardReorderRow}>
-                      <TouchableOpacity
-                        style={[styles.cardReorderBtn, idx === 0 && { opacity: 0.3 }]}
-                        onPress={(e: any) => {
-                          e?.stopPropagation?.();
-                          handleMoveSlot(slot.id, "left");
-                        }}
-                        disabled={idx === 0}
-                        activeOpacity={0.7}
-                      >
-                        <ChevronLeft size={13} color="#fff" />
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[styles.cardReorderBtn, idx === (activeGroup.slots?.length || 1) - 1 && { opacity: 0.3 }]}
-                        onPress={(e: any) => {
-                          e?.stopPropagation?.();
-                          handleMoveSlot(slot.id, "right");
-                        }}
-                        disabled={idx === (activeGroup.slots?.length || 1) - 1}
-                        activeOpacity={0.7}
-                      >
-                        <ChevronRight size={13} color="#fff" />
-                      </TouchableOpacity>
-                    </View>
-                  )}
 
                   {/* Smart Bubble Colors Indicator */}
                   <View style={styles.deckSlotColorDots}>
@@ -1718,84 +1704,65 @@ export default function ChatSettingsModal({
 
                   {/* Bottom slot name & mood pill */}
                   <View style={styles.deckSlotFooter}>
-                    <Text style={styles.deckSlotName} numberOfLines={1}>{slot.name || `Photo ${idx + 1}`}</Text>
+                    <Text style={styles.deckSlotName} numberOfLines={1}>{getDisplaySlotName(slot.name, idx)}</Text>
                     {slot.mood && slot.mood !== "none" && (
                       <Text style={styles.deckSlotMoodTag}>
-                        {slot.mood === "love" ? "❤️ Love" : slot.mood === "night" ? "🌙 Night" : "☀️ Day"}
+                        {slot.mood === "love" ? "Love" : slot.mood === "night" ? "Night" : "Day"}
                       </Text>
                     )}
                   </View>
                 </TouchableOpacity>
               );
             })}
-
-            {/* Quick Add Wallpaper Card */}
-            <TouchableOpacity
-              style={styles.addSlotCard}
-              onPress={() => handleAddNewSlotToGroup(activeGroup.id)}
-              activeOpacity={0.7}
-            >
-              <View style={styles.addSlotCircle}>
-                <Plus size={20} color={theme.textMuted} />
-              </View>
-              <Text style={styles.addSlotText}>Add Slot</Text>
-            </TouchableOpacity>
           </ScrollView>
         </View>
 
         {/* 3. SELECTED WALLPAPER CUSTOMIZATION BOX */}
         <View style={styles.slotCustomizerBox}>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Text style={[styles.slotNumberTitle, { color: theme.text }]}>
-                {selectedSlot.name || "Wallpaper Details"}
-              </Text>
-              {isCurrentlyActive ? (
-                <View style={styles.currentActiveBadge}>
-                  <Check size={12} color="#10b981" />
-                  <Text style={{ color: "#10b981", fontSize: 11, fontWeight: "700" }}>Currently Active</Text>
-                </View>
-              ) : (
-                <TouchableOpacity
-                  style={styles.setAsActiveBtn}
-                  onPress={() => handleSetActiveSlot(selectedSlot.id)}
-                >
-                  <Text style={styles.setAsActiveBtnText}>Set Active</Text>
-                </TouchableOpacity>
-              )}
-            </View>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 12 }}>
+            <Text style={[styles.slotNumberTitle, { color: theme.text, flex: 1 }]} numberOfLines={1}>
+              {getDisplaySlotName(selectedSlot.name, selectedSlotIdx >= 0 ? selectedSlotIdx : 0)}
+            </Text>
+            {isCurrentlyActive ? (
+              <View style={styles.currentActiveBadge}>
+                <Check size={12} strokeWidth={1.5} color="#10b981" />
+                <Text style={{ color: "#10b981", fontSize: 11, fontWeight: "600" }}>Active</Text>
+              </View>
+            ) : (
+              <TouchableOpacity
+                style={styles.setAsActiveBtn}
+                onPress={() => handleSetActiveSlot(selectedSlot.id)}
+              >
+                <Text style={styles.setAsActiveBtnText}>Set active</Text>
+              </TouchableOpacity>
+            )}
           </View>
 
-          {/* Position in Collection (Rearrange / Reorder) */}
+          {/* Compact Order Row (never overflows mobile width) */}
           {(activeGroup.slots?.length || 0) > 1 && (
             <View style={styles.reorderBar}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <Layers size={14} color={theme.textMuted} />
-                <Text style={styles.reorderBarLabel}>Position in Collection</Text>
-              </View>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Text style={styles.reorderBarLabel}>Order</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <TouchableOpacity
                   style={[styles.reorderNavBtn, selectedSlotIdx === 0 && styles.reorderNavBtnDisabled]}
                   onPress={() => handleMoveSlot(selectedSlot.id, "left")}
                   disabled={selectedSlotIdx === 0}
                   activeOpacity={0.7}
+                  accessibilityLabel="Move wallpaper earlier"
                 >
-                  <ChevronLeft size={13} color={selectedSlotIdx === 0 ? theme.textMuted : "#fff"} />
-                  <Text style={[styles.reorderNavText, selectedSlotIdx === 0 && { color: theme.textMuted }]}>Move Left</Text>
+                  <ChevronLeft size={14} strokeWidth={1.5} color={selectedSlotIdx === 0 ? theme.textMuted : theme.text} />
                 </TouchableOpacity>
-                <View style={styles.reorderPositionBadge}>
-                  <Text style={styles.reorderPositionText}>
-                    {selectedSlotIdx + 1} / {activeGroup.slots?.length || 1}
-                  </Text>
-                </View>
+                <Text style={[styles.reorderPositionText, { color: theme.textMuted, fontVariant: ["tabular-nums"] }]}>
+                  {selectedSlotIdx + 1} / {activeGroup.slots?.length || 1}
+                </Text>
                 <TouchableOpacity
                   style={[styles.reorderNavBtn, selectedSlotIdx >= (activeGroup.slots?.length || 1) - 1 && styles.reorderNavBtnDisabled]}
                   onPress={() => handleMoveSlot(selectedSlot.id, "right")}
                   disabled={selectedSlotIdx >= (activeGroup.slots?.length || 1) - 1}
                   activeOpacity={0.7}
+                  accessibilityLabel="Move wallpaper later"
                 >
-                  <Text style={[styles.reorderNavText, selectedSlotIdx >= (activeGroup.slots?.length || 1) - 1 && { color: theme.textMuted }]}>Move Right</Text>
-                  <ChevronRight size={13} color={selectedSlotIdx >= (activeGroup.slots?.length || 1) - 1 ? theme.textMuted : "#fff"} />
+                  <ChevronRight size={14} strokeWidth={1.5} color={selectedSlotIdx >= (activeGroup.slots?.length || 1) - 1 ? theme.textMuted : theme.text} />
                 </TouchableOpacity>
               </View>
             </View>
@@ -1838,12 +1805,12 @@ export default function ChatSettingsModal({
           </View>
 
           {/* Mood Tag Selector */}
-          <View style={{ marginBottom: 14 }}>
-            <Text style={styles.sliderLabel}>Mood Trigger (Auto-Detect)</Text>
-            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+          <View style={{ marginBottom: 16 }}>
+            <Text style={styles.sliderLabel}>Auto-switch trigger</Text>
+            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
               {((isGroup ? ["none", "night", "day"] : ["none", "love", "night", "day"]) as MoodTriggerType[]).map((m) => {
                 const isMoodSelected = selectedSlot.mood === m;
-                const label = m === "none" ? "None" : m === "love" ? "❤️ Love" : m === "night" ? "🌙 Night" : "☀️ Day";
+                const label = m === "none" ? "None" : m === "love" ? "Love" : m === "night" ? "Night" : "Day";
                 return (
                   <TouchableOpacity
                     key={m}
@@ -1853,7 +1820,7 @@ export default function ChatSettingsModal({
                     ]}
                     onPress={() => updateSlot(selectedSlot.id, { mood: m })}
                   >
-                    <Text style={[styles.moodOptionText, isMoodSelected && { color: "#fff", fontWeight: "700" }]}>
+                    <Text style={[styles.moodOptionText, isMoodSelected && { color: "#fff", fontWeight: "600" }]}>
                       {label}
                     </Text>
                   </TouchableOpacity>
@@ -2210,7 +2177,7 @@ export default function ChatSettingsModal({
             >
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <Text style={{ fontSize: 20 }}>{prof.icon}</Text>
+                  <Smartphone size={15} strokeWidth={1.5} color={isSelected ? (theme.accent || "#5865F2") : theme.textMuted} />
                   <Text style={[styles.notchProfileCardTitle, isSelected && { color: theme.accent || "#5865F2" }]}>
                     {prof.name}
                   </Text>
@@ -2997,9 +2964,9 @@ const createStyles = (theme: any, isDesktop: boolean = false) => {
     groupPill: {
       flexDirection: "row",
       alignItems: "center",
-      paddingVertical: 8,
-      paddingHorizontal: 12,
-      borderRadius: 14,
+      paddingVertical: 6,
+      paddingHorizontal: 10,
+      borderRadius: 10,
       backgroundColor: Platform.OS === "web" ? (isDark ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)") : theme.surface,
       borderWidth: 1,
       borderColor: Platform.OS === "web" ? (isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)") : theme.border,
@@ -3045,9 +3012,9 @@ const createStyles = (theme: any, isDesktop: boolean = false) => {
     newGroupBtn: {
       flexDirection: "row",
       alignItems: "center",
-      paddingVertical: 8,
-      paddingHorizontal: 12,
-      borderRadius: 14,
+      paddingVertical: 6,
+      paddingHorizontal: 10,
+      borderRadius: 10,
       borderWidth: 1,
       borderStyle: "dashed",
       borderColor: theme.border,
