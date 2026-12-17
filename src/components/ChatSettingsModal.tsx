@@ -289,6 +289,9 @@ export default function ChatSettingsModal({
 
   const [loading, setLoading] = useState(false);
   const [deck, setDeck] = useState<WallpaperDeckConfig>(() => createDefaultDeck(currentSettings?.wallpaper_url, userId));
+  const deckRef = React.useRef(deck);
+  deckRef.current = deck;
+  const uploadingMultiRef = React.useRef(false);
   const [selectedGroupId, setSelectedGroupId] = useState<string>(() => deck.activeGroupId || deck.groups?.[0]?.id || "group_art");
   const [selectedSlotId, setSelectedSlotId] = useState<string>(() => deck.activeSlotId || "slot_mountain_red_sun");
   const [autoMatchBubbles, setAutoMatchBubbles] = useState<boolean>(() => deck.autoMatchBubbles !== false);
@@ -453,6 +456,7 @@ export default function ChatSettingsModal({
     if (visible && chatId) {
       let local: WallpaperDeckConfig | null = null;
       loadDeckFromLocal(chatId).then(localDeck => {
+        if (uploadingMultiRef.current) return;
         if (localDeck) {
           local = localDeck;
           const norm = normalizeDeck(localDeck, currentSettings?.wallpaper_url, userId);
@@ -461,6 +465,7 @@ export default function ChatSettingsModal({
           setSelectedSlotId(norm.activeSlotId);
         }
         fetchDeckFromCloud(chatId, userId).then(cloudDeck => {
+          if (uploadingMultiRef.current) return;
           if (cloudDeck) {
             const merged = mergeDecks(local, cloudDeck, currentSettings?.wallpaper_url, userId);
             setDeck(merged);
@@ -470,7 +475,11 @@ export default function ChatSettingsModal({
           }
         });
       });
+    }
+  }, [visible, chatId, userId]);
 
+  useEffect(() => {
+    if (visible && chatId) {
       fetchChatAvatarsFromCloud(chatId).then(cloudAvatars => {
         if (cloudAvatars) {
           if (cloudAvatars[userId] && !myChatAvatar) {
@@ -731,25 +740,31 @@ export default function ChatSettingsModal({
     targetGroupId: string
   ) => {
     if (!items || items.length === 0) return;
+    uploadingMultiRef.current = true;
     setUploadingMulti(true);
     setMultiUploadStatus(`Preparing ${items.length} photo${items.length > 1 ? "s" : ""}...`);
 
     try {
       const uploadedSlots: WallpaperSlot[] = [];
-      const targetGroup = (deck.groups || []).find(g => g.id === targetGroupId) || activeGroup;
-      const baseCount = targetGroup.slots?.length || 0;
+      const currentDeck = deckRef.current;
+      const targetGroup = (currentDeck.groups || []).find(g => g.id === targetGroupId) || currentDeck.groups?.[0] || activeGroup;
+      const resolvedGroupId = targetGroup?.id || targetGroupId;
+      const baseCount = targetGroup?.slots?.length || 0;
 
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
         setMultiUploadStatus(`Uploading photo ${i + 1} of ${items.length}...`);
         try {
           const { base64, mimeType } = await readAssetOrFileAsBase64(item);
-          const uniqueId = `slot_${targetGroupId}_${Date.now()}_${i}_${Math.random().toString(36).substring(2, 6)}`;
+          const uniqueId = `slot_${resolvedGroupId}_${Date.now()}_${i}_${Math.random().toString(36).substring(2, 6)}`;
           const url = await uploadImageToR2(`wallpapers/${chatId}/${userId}-${Date.now()}-${i}`, base64, mimeType);
 
           let smartColors: { sent: string; received: string } | undefined;
           try {
-            const pal = await extractPaletteFromImageUrl(url);
+            const pal = await Promise.race([
+              extractPaletteFromImageUrl(url),
+              new Promise<null>(resolve => setTimeout(() => resolve(null), 2500)),
+            ]);
             if (pal?.sent && pal?.received) {
               smartColors = { sent: pal.sent, received: pal.received };
             }
@@ -767,7 +782,7 @@ export default function ChatSettingsModal({
             blur: 0,
             zoom: 1,
             mood: "none",
-            groupId: targetGroupId,
+            groupId: resolvedGroupId,
             bubbleColorSent: smartColors?.sent,
             bubbleColorReceived: smartColors?.received,
             isCustom: true,
@@ -778,30 +793,34 @@ export default function ChatSettingsModal({
       }
 
       if (uploadedSlots.length > 0) {
-        setDeck(prev => {
-          const updatedGroups = (prev.groups || []).map(g => {
-            if (g.id === targetGroupId) {
-              return {
-                ...g,
-                slots: [...(g.slots || []), ...uploadedSlots],
-              };
-            }
-            return g;
-          });
-          const allSlots = getAllSlots(updatedGroups);
-          const updatedDeck: WallpaperDeckConfig = {
-            ...prev,
-            groups: updatedGroups,
-            slots: allSlots,
-            updatedAt: Date.now(),
-            updatedBy: userId,
-          };
-          setSelectedSlotId(uploadedSlots[0].id);
-          saveDeckToLocal(chatId, updatedDeck);
-          persistDeckToCloud(chatId, userId, updatedDeck);
-          broadcastDeckUpdate(chatId, userId, updatedDeck);
-          return updatedDeck;
+        const latestDeck = deckRef.current;
+        const hasGroup = (latestDeck.groups || []).some(g => g.id === resolvedGroupId);
+        const updatedGroups = (latestDeck.groups || []).map((g, idx) => {
+          if (g.id === resolvedGroupId || (!hasGroup && idx === 0)) {
+            return {
+              ...g,
+              slots: [...(g.slots || []), ...uploadedSlots],
+            };
+          }
+          return g;
         });
+        const allSlots = getAllSlots(updatedGroups);
+        const updatedDeck: WallpaperDeckConfig = {
+          ...latestDeck,
+          groups: updatedGroups,
+          slots: allSlots,
+          updatedAt: Date.now(),
+          updatedBy: userId,
+        };
+        deckRef.current = updatedDeck;
+        setDeck(updatedDeck);
+        setSelectedGroupId(resolvedGroupId);
+        setSelectedSlotId(uploadedSlots[0].id);
+
+        await saveDeckToLocal(chatId, updatedDeck);
+        await persistDeckToCloud(chatId, userId, updatedDeck);
+        broadcastDeckUpdate(chatId, userId, updatedDeck);
+
         setMultiUploadStatus(`Added ${uploadedSlots.length} wallpaper${uploadedSlots.length > 1 ? "s" : ""}!`);
         setTimeout(() => setMultiUploadStatus(null), 3000);
       } else {
@@ -813,6 +832,7 @@ export default function ChatSettingsModal({
       setMultiUploadStatus("Upload failed.");
       setTimeout(() => setMultiUploadStatus(null), 3000);
     } finally {
+      uploadingMultiRef.current = false;
       setUploadingMulti(false);
     }
   };
