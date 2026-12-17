@@ -48,9 +48,45 @@ export const ZoomableImageViewer: React.FC<ZoomableImageViewerProps> = ({
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
 
   const containerRef = useRef<any>(null);
+  const scaleRef = useRef(1);
+  const translateRef = useRef({ x: 0, y: 0 });
   const dragStartRef = useRef<{ x: number; y: number; startTx: number; startTy: number } | null>(null);
-  const touchDistanceRef = useRef<number | null>(null);
+  const pinchStartRef = useRef<{
+    dist: number;
+    startScale: number;
+    startTx: number;
+    startTy: number;
+    midX: number;
+    midY: number;
+  } | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const pendingTransformRef = useRef<{ scale: number; x: number; y: number } | null>(null);
   const lastTapRef = useRef<number>(0);
+
+  const applyTransform = useCallback((nextScale: number, nextX: number, nextY: number) => {
+    const clampedScale = Math.min(5, Math.max(1, nextScale));
+    const finalX = clampedScale <= 1.01 ? 0 : nextX;
+    const finalY = clampedScale <= 1.01 ? 0 : nextY;
+    scaleRef.current = clampedScale;
+    translateRef.current = { x: finalX, y: finalY };
+    pendingTransformRef.current = { scale: clampedScale, x: finalX, y: finalY };
+
+    if (typeof requestAnimationFrame === "function") {
+      if (rafRef.current == null) {
+        rafRef.current = requestAnimationFrame(() => {
+          rafRef.current = null;
+          const p = pendingTransformRef.current;
+          if (p) {
+            setScale(p.scale);
+            setTranslate({ x: p.x, y: p.y });
+          }
+        });
+      }
+    } else {
+      setScale(clampedScale);
+      setTranslate({ x: finalX, y: finalY });
+    }
+  }, []);
 
   // Consolidate images list
   const activeImages = useMemo(() => {
@@ -65,17 +101,29 @@ export const ZoomableImageViewer: React.FC<ZoomableImageViewerProps> = ({
   // Reset transformations and sync index when image list changes or viewer is opened
   useEffect(() => {
     if (visible) {
+      scaleRef.current = 1;
+      translateRef.current = { x: 0, y: 0 };
+      pinchStartRef.current = null;
+      dragStartRef.current = null;
       setScale(1);
       setTranslate({ x: 0, y: 0 });
       setIsDragging(false);
       const safeIdx = typeof initialIndex === "number" ? Math.max(0, Math.min(initialIndex, totalImages - 1)) : 0;
       setCurrentIndex(safeIdx >= 0 ? safeIdx : 0);
     }
+    return () => {
+      if (rafRef.current != null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
   }, [visible, initialIndex, totalImages]);
 
   // Navigation handlers (WEB ONLY carousel)
   const handlePrev = useCallback(() => {
     if (currentIndex > 0) {
+      scaleRef.current = 1;
+      translateRef.current = { x: 0, y: 0 };
       setScale(1);
       setTranslate({ x: 0, y: 0 });
       setCurrentIndex((prev) => Math.max(0, prev - 1));
@@ -84,6 +132,8 @@ export const ZoomableImageViewer: React.FC<ZoomableImageViewerProps> = ({
 
   const handleNext = useCallback(() => {
     if (currentIndex < totalImages - 1) {
+      scaleRef.current = 1;
+      translateRef.current = { x: 0, y: 0 };
       setScale(1);
       setTranslate({ x: 0, y: 0 });
       setCurrentIndex((prev) => Math.min(totalImages - 1, prev + 1));
@@ -92,54 +142,145 @@ export const ZoomableImageViewer: React.FC<ZoomableImageViewerProps> = ({
 
   // Zoom helpers
   const handleZoomIn = useCallback(() => {
-    setScale((prev) => Math.min(5, Number((prev + 0.5).toFixed(2))));
-  }, []);
+    const next = Math.min(5, Number((scaleRef.current + 0.5).toFixed(2)));
+    applyTransform(next, translateRef.current.x, translateRef.current.y);
+  }, [applyTransform]);
 
   const handleZoomOut = useCallback(() => {
-    setScale((prev) => {
-      const next = Math.max(1, Number((prev - 0.5).toFixed(2)));
-      if (next === 1) {
-        setTranslate({ x: 0, y: 0 });
-      }
-      return next;
-    });
-  }, []);
+    const next = Math.max(1, Number((scaleRef.current - 0.5).toFixed(2)));
+    applyTransform(next, next === 1 ? 0 : translateRef.current.x, next === 1 ? 0 : translateRef.current.y);
+  }, [applyTransform]);
 
   const handleResetZoom = useCallback(() => {
-    setScale(1);
-    setTranslate({ x: 0, y: 0 });
-  }, []);
+    applyTransform(1, 0, 0);
+  }, [applyTransform]);
 
   const handleDoubleTap = useCallback(() => {
-    setScale((prev) => {
-      if (prev > 1) {
-        setTranslate({ x: 0, y: 0 });
-        return 1;
-      } else {
-        return 2.5;
-      }
-    });
-  }, []);
+    if (scaleRef.current > 1.05) {
+      applyTransform(1, 0, 0);
+    } else {
+      applyTransform(2.5, 0, 0);
+    }
+  }, [applyTransform]);
 
-  // Web mouse wheel, keyboard navigation & shortcuts
+  // Web mouse wheel, native-feel mobile touch pinch/pan & keyboard shortcuts
   useEffect(() => {
     if (Platform.OS !== "web" || !visible) return;
 
     const el = containerRef.current as HTMLElement | null;
     if (!el) return;
 
+    const getPoint = (t: Touch) => ({ x: t.clientX, y: t.clientY });
+    const getCenterOffset = (mx: number, my: number) => {
+      const rect = el.getBoundingClientRect();
+      return {
+        x: mx - (rect.left + rect.width / 2),
+        y: my - (rect.top + rect.height / 2),
+      };
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        const p0 = getPoint(e.touches[0]);
+        const p1 = getPoint(e.touches[1]);
+        const dist = Math.hypot(p0.x - p1.x, p0.y - p1.y);
+        const mid = getCenterOffset((p0.x + p1.x) / 2, (p0.y + p1.y) / 2);
+        pinchStartRef.current = {
+          dist: Math.max(dist, 10),
+          startScale: scaleRef.current,
+          startTx: translateRef.current.x,
+          startTy: translateRef.current.y,
+          midX: mid.x,
+          midY: mid.y,
+        };
+        dragStartRef.current = null;
+      } else if (e.touches.length === 1) {
+        const p0 = getPoint(e.touches[0]);
+        const now = Date.now();
+        if (now - lastTapRef.current < 280) {
+          e.preventDefault();
+          handleDoubleTap();
+          lastTapRef.current = 0;
+          return;
+        }
+        lastTapRef.current = now;
+        dragStartRef.current = {
+          x: p0.x,
+          y: p0.y,
+          startTx: translateRef.current.x,
+          startTy: translateRef.current.y,
+        };
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && pinchStartRef.current) {
+        e.preventDefault();
+        const p0 = getPoint(e.touches[0]);
+        const p1 = getPoint(e.touches[1]);
+        const dist = Math.hypot(p0.x - p1.x, p0.y - p1.y);
+        const mid = getCenterOffset((p0.x + p1.x) / 2, (p0.y + p1.y) / 2);
+
+        const ps = pinchStartRef.current;
+        const ratio = dist / ps.dist;
+        const nextScale = Math.min(5, Math.max(1, ps.startScale * ratio));
+        const actualRatio = nextScale / ps.startScale;
+
+        // Keep pinch midpoint anchored + follow two-finger pan
+        const nextTx = mid.x - (ps.midX - ps.startTx) * actualRatio;
+        const nextTy = mid.y - (ps.midY - ps.startTy) * actualRatio;
+        applyTransform(nextScale, nextTx, nextTy);
+      } else if (e.touches.length === 1 && dragStartRef.current) {
+        const p0 = getPoint(e.touches[0]);
+        const dx = p0.x - dragStartRef.current.x;
+        const dy = p0.y - dragStartRef.current.y;
+        if (scaleRef.current > 1.02) {
+          e.preventDefault();
+          applyTransform(
+            scaleRef.current,
+            dragStartRef.current.startTx + dx,
+            dragStartRef.current.startTy + dy
+          );
+        }
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length === 1 && pinchStartRef.current) {
+        // Smoothly transition from 2 fingers to 1-finger pan without jumping
+        const p0 = getPoint(e.touches[0]);
+        pinchStartRef.current = null;
+        dragStartRef.current = {
+          x: p0.x,
+          y: p0.y,
+          startTx: translateRef.current.x,
+          startTy: translateRef.current.y,
+        };
+        return;
+      }
+
+      if (e.touches.length === 0) {
+        if (dragStartRef.current && scaleRef.current <= 1.02 && totalImages > 1 && e.changedTouches.length > 0) {
+          const dx = e.changedTouches[0].clientX - dragStartRef.current.x;
+          if (dx < -60) handleNext();
+          else if (dx > 60) handlePrev();
+        }
+        pinchStartRef.current = null;
+        dragStartRef.current = null;
+        if (scaleRef.current <= 1.02) {
+          applyTransform(1, 0, 0);
+        }
+      }
+    };
+
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       e.stopPropagation();
 
       const delta = e.deltaY < 0 ? 0.25 : -0.25;
-      setScale((prev) => {
-        const next = Math.min(5, Math.max(1, Number((prev + delta).toFixed(2))));
-        if (next === 1) {
-          setTranslate({ x: 0, y: 0 });
-        }
-        return next;
-      });
+      const next = Math.min(5, Math.max(1, Number((scaleRef.current + delta).toFixed(2))));
+      applyTransform(next, next <= 1.01 ? 0 : translateRef.current.x, next <= 1.01 ? 0 : translateRef.current.y);
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -158,17 +299,27 @@ export const ZoomableImageViewer: React.FC<ZoomableImageViewerProps> = ({
       }
     };
 
+    el.addEventListener("touchstart", onTouchStart, { passive: false });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd, { passive: false });
+    el.addEventListener("touchcancel", onTouchEnd, { passive: false });
     el.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("keydown", onKeyDown);
 
     return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
       el.removeEventListener("wheel", onWheel);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [visible, onClose, handlePrev, handleNext, handleZoomIn, handleZoomOut, handleResetZoom]);
+  }, [visible, totalImages, onClose, handlePrev, handleNext, handleZoomIn, handleZoomOut, handleResetZoom, handleDoubleTap, applyTransform]);
 
-  // Pointer/Mouse Drag on Web
+  // Pointer/Mouse Drag on Web (mouse only; touch uses dedicated multi-touch handlers above)
   const handlePointerDown = (e: any) => {
+    const pType = e.pointerType ?? e.nativeEvent?.pointerType;
+    if (pType === "touch") return;
     if (e.button !== 0 && e.nativeEvent?.button !== 0) return; // only left click
     const clientX = e.clientX ?? e.nativeEvent?.clientX ?? 0;
     const clientY = e.clientY ?? e.nativeEvent?.clientY ?? 0;
@@ -184,8 +335,8 @@ export const ZoomableImageViewer: React.FC<ZoomableImageViewerProps> = ({
     dragStartRef.current = {
       x: clientX,
       y: clientY,
-      startTx: translate.x,
-      startTy: translate.y,
+      startTx: translateRef.current.x,
+      startTy: translateRef.current.y,
     };
     if (e.target?.setPointerCapture && e.pointerId) {
       try { e.target.setPointerCapture(e.pointerId); } catch {}
@@ -193,27 +344,32 @@ export const ZoomableImageViewer: React.FC<ZoomableImageViewerProps> = ({
   };
 
   const handlePointerMove = (e: any) => {
+    const pType = e.pointerType ?? e.nativeEvent?.pointerType;
+    if (pType === "touch") return;
     if (!isDragging || !dragStartRef.current) return;
     const clientX = e.clientX ?? e.nativeEvent?.clientX ?? 0;
     const clientY = e.clientY ?? e.nativeEvent?.clientY ?? 0;
     const dx = clientX - dragStartRef.current.x;
     const dy = clientY - dragStartRef.current.y;
 
-    if (scale > 1) {
-      setTranslate({
-        x: dragStartRef.current.startTx + dx,
-        y: dragStartRef.current.startTy + dy,
-      });
+    if (scaleRef.current > 1.01) {
+      applyTransform(
+        scaleRef.current,
+        dragStartRef.current.startTx + dx,
+        dragStartRef.current.startTy + dy
+      );
     }
   };
 
   const handlePointerUp = (e: any) => {
+    const pType = e.pointerType ?? e.nativeEvent?.pointerType;
+    if (pType === "touch") return;
     if (isDragging && dragStartRef.current) {
       const clientX = e.clientX ?? e.nativeEvent?.clientX ?? 0;
       const dx = clientX - dragStartRef.current.x;
 
       // Web gesture: Swipe left/right when at 1x scale to change photo
-      if (Platform.OS === "web" && scale === 1 && totalImages > 1) {
+      if (Platform.OS === "web" && scaleRef.current <= 1.02 && totalImages > 1) {
         if (dx < -60) {
           handleNext();
         } else if (dx > 60) {
@@ -226,7 +382,7 @@ export const ZoomableImageViewer: React.FC<ZoomableImageViewerProps> = ({
     }
   };
 
-  // Touch Pinch & Pan for Mobile (single photo handling preserved)
+  // Touch Pinch & Pan for Native Mobile
   const handleTouchStart = (e: any) => {
     const touches = e.nativeEvent.touches;
     if (!touches) return;
@@ -234,22 +390,30 @@ export const ZoomableImageViewer: React.FC<ZoomableImageViewerProps> = ({
     if (touches.length === 2) {
       const dx = touches[0].pageX - touches[1].pageX;
       const dy = touches[0].pageY - touches[1].pageY;
-      touchDistanceRef.current = Math.hypot(dx, dy);
+      pinchStartRef.current = {
+        dist: Math.max(Math.hypot(dx, dy), 10),
+        startScale: scaleRef.current,
+        startTx: translateRef.current.x,
+        startTy: translateRef.current.y,
+        midX: (touches[0].pageX + touches[1].pageX) / 2,
+        midY: (touches[0].pageY + touches[1].pageY) / 2,
+      };
+      dragStartRef.current = null;
     } else if (touches.length === 1) {
       const now = Date.now();
-      if (now - lastTapRef.current < 300) {
+      if (now - lastTapRef.current < 280) {
         handleDoubleTap();
         lastTapRef.current = 0;
         return;
       }
       lastTapRef.current = now;
 
-      if (scale > 1) {
+      if (scaleRef.current > 1.01) {
         dragStartRef.current = {
           x: touches[0].pageX,
           y: touches[0].pageY,
-          startTx: translate.x,
-          startTy: translate.y,
+          startTx: translateRef.current.x,
+          startTy: translateRef.current.y,
         };
       }
     }
@@ -259,26 +423,45 @@ export const ZoomableImageViewer: React.FC<ZoomableImageViewerProps> = ({
     const touches = e.nativeEvent.touches;
     if (!touches) return;
 
-    if (touches.length === 2 && touchDistanceRef.current) {
+    if (touches.length === 2 && pinchStartRef.current) {
       const dx = touches[0].pageX - touches[1].pageX;
       const dy = touches[0].pageY - touches[1].pageY;
       const dist = Math.hypot(dx, dy);
-      const factor = dist / touchDistanceRef.current;
-      setScale((prev) => Math.min(5, Math.max(1, Number((prev * factor).toFixed(2)))));
-      touchDistanceRef.current = dist;
-    } else if (touches.length === 1 && dragStartRef.current && scale > 1) {
+      const midX = (touches[0].pageX + touches[1].pageX) / 2;
+      const midY = (touches[0].pageY + touches[1].pageY) / 2;
+      const ps = pinchStartRef.current;
+      const nextScale = Math.min(5, Math.max(1, ps.startScale * (dist / ps.dist)));
+      const nextTx = ps.startTx + (midX - ps.midX);
+      const nextTy = ps.startTy + (midY - ps.midY);
+      applyTransform(nextScale, nextTx, nextTy);
+    } else if (touches.length === 1 && dragStartRef.current && scaleRef.current > 1.01) {
       const dx = touches[0].pageX - dragStartRef.current.x;
       const dy = touches[0].pageY - dragStartRef.current.y;
-      setTranslate({
-        x: dragStartRef.current.startTx + dx,
-        y: dragStartRef.current.startTy + dy,
-      });
+      applyTransform(
+        scaleRef.current,
+        dragStartRef.current.startTx + dx,
+        dragStartRef.current.startTy + dy
+      );
     }
   };
 
-  const handleTouchEnd = () => {
-    touchDistanceRef.current = null;
+  const handleTouchEnd = (e: any) => {
+    const touches = e?.nativeEvent?.touches;
+    if (touches && touches.length === 1 && pinchStartRef.current) {
+      pinchStartRef.current = null;
+      dragStartRef.current = {
+        x: touches[0].pageX,
+        y: touches[0].pageY,
+        startTx: translateRef.current.x,
+        startTy: translateRef.current.y,
+      };
+      return;
+    }
+    pinchStartRef.current = null;
     dragStartRef.current = null;
+    if (scaleRef.current <= 1.02) {
+      applyTransform(1, 0, 0);
+    }
   };
 
   if (!visible || !currentUrl) return null;
@@ -309,9 +492,9 @@ export const ZoomableImageViewer: React.FC<ZoomableImageViewerProps> = ({
               styles.fullImage,
               {
                 transform: [
+                  { translateX: translate.x },
+                  { translateY: translate.y },
                   { scale },
-                  { translateX: translate.x / scale },
-                  { translateY: translate.y / scale },
                 ],
               },
             ]}
@@ -493,6 +676,13 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     overflow: "hidden",
+    ...(Platform.OS === "web"
+      ? ({
+          touchAction: "none",
+          userSelect: "none",
+          WebkitUserSelect: "none",
+        } as any)
+      : {}),
   },
   fullImage: {
     width: "100%",

@@ -7299,7 +7299,16 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
 
       return (
         <View style={[styles.systemMessageContainer, { marginVertical: 6 }]}>
-          <View
+          <TouchableOpacity
+            activeOpacity={0.75}
+            onPress={() => {
+              setReplyingTo({
+                id: item.id,
+                text: `${HEART_PING_PREFIX}${item.sender} ${displayPhrase}`,
+                sender: item.sender,
+              });
+            }}
+            accessibilityLabel="Reply to heart ping"
             style={{
               flexDirection: "row",
               alignItems: "center",
@@ -7332,7 +7341,8 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
                 {countAndTime}
               </Text>
             </Text>
-          </View>
+            <Reply size={12} color="rgba(251, 207, 232, 0.78)" />
+          </TouchableOpacity>
         </View>
       );
     }
