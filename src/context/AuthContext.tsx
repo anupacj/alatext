@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { Session } from '@supabase/supabase-js';
 import { useRouter, useSegments } from 'expo-router';
+import { readCurrentDeviceBattery, syncBatteryToCloud } from '../utils/batterySync';
 
 type AuthContextType = {
   session: Session | null;
@@ -57,6 +58,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       supabase.from('profiles').update({ updated_at: new Date().toISOString() }).eq('id', session.user.id).then();
     }, 30 * 1000);
 
+    // Sync device battery to cloud so partner can read it even when on different screens
+    let batteryActive = true;
+    let batteryMgr: any = null;
+    const syncMyBat = async (force = false) => {
+      if (!batteryActive) return;
+      const bat = await readCurrentDeviceBattery();
+      if (bat && batteryActive) {
+        syncBatteryToCloud(session.user.id, bat, force);
+      }
+    };
+    const onBatChange = () => {
+      if (!batteryActive || !batteryMgr) return;
+      syncBatteryToCloud(
+        session.user.id,
+        { level: Math.round(batteryMgr.level * 100), charging: Boolean(batteryMgr.charging) },
+        true
+      );
+    };
+    if (typeof navigator !== 'undefined' && 'getBattery' in navigator) {
+      (navigator as any)
+        .getBattery()
+        .then((b: any) => {
+          if (!batteryActive || !b) return;
+          batteryMgr = b;
+          syncBatteryToCloud(
+            session.user.id,
+            { level: Math.round(b.level * 100), charging: Boolean(b.charging) }
+          );
+          b.addEventListener?.('levelchange', onBatChange);
+          b.addEventListener?.('chargingchange', onBatChange);
+        })
+        .catch(() => {});
+    } else {
+      syncMyBat();
+    }
+    const batInterval = setInterval(() => syncMyBat(false), 60 * 1000);
+
     const syncChannel = supabase.channel("app_settings_sync");
     syncChannel
       .on("broadcast", { event: "settings_updated" }, (payload: any) => {
@@ -81,7 +119,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .subscribe();
 
     return () => {
+      batteryActive = false;
       clearInterval(heartbeat);
+      clearInterval(batInterval);
+      batteryMgr?.removeEventListener?.('levelchange', onBatChange);
+      batteryMgr?.removeEventListener?.('chargingchange', onBatChange);
       try { supabase.removeChannel(syncChannel); } catch (e) {}
       try { supabase.removeChannel(profChannel); } catch (e) {}
     };

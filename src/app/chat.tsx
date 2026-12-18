@@ -3,7 +3,7 @@ import {
   StyleSheet, Text, View, FlatList, TextInput, TouchableOpacity,
   Image, SafeAreaView, KeyboardAvoidingView, Platform, Pressable,
   LayoutAnimation, UIManager, Modal, ActivityIndicator, PanResponder, Vibration,
-  Animated as RNAnimated, Easing, Dimensions, useWindowDimensions, Keyboard, AppState, NativeModules,
+  Animated as RNAnimated, Easing, Dimensions, useWindowDimensions, Keyboard, AppState,
 } from "react-native";
 import Animated, { useSharedValue, useAnimatedStyle, useAnimatedProps, withSpring, withDelay, withTiming, withSequence, LinearTransition, interpolate } from "react-native-reanimated";
 import Svg, { Circle, Path, Defs, ClipPath, Image as SvgImage } from "react-native-svg";
@@ -102,6 +102,14 @@ import {
   BatteryStatusInfo,
   BatteryIslandAlert,
 } from "../components/DynamicIslandVisuals";
+import {
+  readCurrentDeviceBattery,
+  syncBatteryToCloud,
+  fetchPartnerBatteryFromCloud,
+  getStoredPartnerBattery,
+  saveStoredPartnerBattery,
+  consumeBatteryAlertIfDue,
+} from "../utils/batterySync";
 import {
   RadarLocation,
   calculateDistanceKm,
@@ -388,8 +396,6 @@ export default function ChatScreen() {
   const myBatteryRef = useRef<BatteryStatusInfo | null>(null);
   const targetUserRef = useRef<any>(null);
   const batteryAlertTimeoutRef = useRef<any>(null);
-  const selfAlertedThresholdRef = useRef<number>(100);
-  const partnerAlertedThresholdRef = useRef<number>(100);
   const lastBroadcastBatteryRef = useRef<{ level: number; charging: boolean } | null>(null);
 
   useEffect(() => {
@@ -399,40 +405,66 @@ export default function ChatScreen() {
   useEffect(() => {
     setPartnerBattery(null);
     setBatteryIslandAlert(null);
-    partnerAlertedThresholdRef.current = 100;
     lastBroadcastBatteryRef.current = null;
   }, [id]);
 
   const evaluateBatteryThresholds = useCallback(
-    (who: "self" | "partner", label: string, level: number, charging?: boolean) => {
-      const alertedRef = who === "self" ? selfAlertedThresholdRef : partnerAlertedThresholdRef;
-      if (charging) {
-        if (level > 23) alertedRef.current = 100;
-        return;
+    async (who: "self" | "partner", label: string, level: number, charging?: boolean) => {
+      const chatIdStr = (Array.isArray(id) ? id[0] : id) as string;
+      const alertKey = who === "self" ? "self" : `partner_${chatIdStr}`;
+      const severity = await consumeBatteryAlertIfDue(alertKey, level, charging);
+      if (!severity) return;
+
+      if (batteryAlertTimeoutRef.current) {
+        clearTimeout(batteryAlertTimeoutRef.current);
       }
-      if (level > alertedRef.current + 3) {
-        alertedRef.current = level > 23 ? 100 : level > 13 ? 20 : level > 8 ? 10 : alertedRef.current;
-      }
-      const crossed = [5, 10, 20].find((t) => level <= t);
-      if (crossed !== undefined && crossed < alertedRef.current) {
-        alertedRef.current = crossed;
-        const severity: "low" | "critical" = crossed <= 10 ? "critical" : "low";
-        if (batteryAlertTimeoutRef.current) {
-          clearTimeout(batteryAlertTimeoutRef.current);
-        }
-        setBatteryIslandAlert({
-          who,
-          name: label,
-          level: Math.round(level),
-          severity,
-        });
-        batteryAlertTimeoutRef.current = setTimeout(() => {
-          setBatteryIslandAlert(null);
-        }, severity === "critical" ? 5200 : 4200);
-      }
+      setBatteryIslandAlert({
+        who,
+        name: label,
+        level: Math.round(level),
+        severity,
+      });
+      batteryAlertTimeoutRef.current = setTimeout(() => {
+        setBatteryIslandAlert(null);
+      }, severity === "critical" ? 5200 : 4200);
     },
-    []
+    [id]
   );
+
+  // Sync & poll partner battery asynchronously via AsyncStorage + Supabase app_settings
+  useEffect(() => {
+    if (!id || isGroup) return;
+    let active = true;
+    const chatIdStr = (Array.isArray(id) ? id[0] : id) as string;
+
+    getStoredPartnerBattery(chatIdStr).then((cached) => {
+      if (active && cached) {
+        setPartnerBattery((prev) => prev ?? { level: cached.level, charging: cached.charging });
+      }
+    });
+
+    const pullPartnerBatteryFromCloud = async () => {
+      const partnerId = targetUser?.id;
+      if (!partnerId) return;
+      const cloudBat = await fetchPartnerBatteryFromCloud(partnerId);
+      if (!active || !cloudBat) return;
+      setPartnerBattery({ level: cloudBat.level, charging: cloudBat.charging });
+      saveStoredPartnerBattery(chatIdStr, cloudBat);
+
+      if (Date.now() - cloudBat.timestamp < 20 * 60 * 1000) {
+        const partnerLabel =
+          targetUser?.nickname || targetUser?.display_name || targetUser?.username || "Partner";
+        evaluateBatteryThresholds("partner", partnerLabel, cloudBat.level, cloudBat.charging);
+      }
+    };
+
+    pullPartnerBatteryFromCloud();
+    const cloudInterval = setInterval(pullPartnerBatteryFromCloud, 60 * 1000);
+    return () => {
+      active = false;
+      clearInterval(cloudInterval);
+    };
+  }, [id, isGroup, targetUser?.id, targetUser?.nickname, targetUser?.display_name, targetUser?.username, evaluateBatteryThresholds]);
 
   useEffect(() => {
     let active = true;
@@ -446,6 +478,9 @@ export default function ChatScreen() {
       setMyBattery((prev) =>
         prev && prev.level === level && Boolean(prev.charging) === charging ? prev : info
       );
+      if (user?.id) {
+        syncBatteryToCloud(user.id, info);
+      }
       evaluateBatteryThresholds("self", "You", level, charging);
 
       const prevSent = lastBroadcastBatteryRef.current;
@@ -462,26 +497,10 @@ export default function ChatScreen() {
     };
 
     const pollNativeOrWeb = async () => {
-      try {
-        if (NativeModules.AlaBattery?.getBatteryLevel) {
-          const lvl = await NativeModules.AlaBattery.getBatteryLevel();
-          let isChg = false;
-          if (NativeModules.AlaBattery?.isCharging) {
-            try {
-              isChg = Boolean(await NativeModules.AlaBattery.isCharging());
-            } catch {}
-          }
-          if (typeof lvl === "number" && lvl >= 0) {
-            handleSelfBattery(lvl, isChg);
-            return;
-          }
-        }
-        if (typeof navigator !== "undefined" && "getBattery" in navigator) {
-          const b = await (navigator as any).getBattery();
-          batteryManager = b;
-          handleSelfBattery(Math.round(b.level * 100), Boolean(b.charging));
-        }
-      } catch {}
+      const bat = await readCurrentDeviceBattery();
+      if (bat && active) {
+        handleSelfBattery(bat.level, bat.charging);
+      }
     };
 
     const onBatteryEvent = () => {
@@ -2497,6 +2516,8 @@ export default function ChatScreen() {
             ? prev
             : { level, charging }
         );
+        const chatIdStr = (Array.isArray(id) ? id[0] : id) as string;
+        saveStoredPartnerBattery(chatIdStr, { level, charging, timestamp: Date.now() });
         const curTarget = targetUserRef.current;
         const partnerLabel =
           curTarget?.nickname || curTarget?.display_name || curTarget?.username || "Partner";

@@ -700,11 +700,9 @@ export function DynamicIslandExpandedView({
             {effectiveBattery !== null && (
               <>
                 <View style={visualStyles.statusDotSep} />
-                {isShowingPartnerBattery && (
-                  <Text style={visualStyles.statusPartnerTag} numberOfLines={1}>
-                    {partnerFirstLabel}
-                  </Text>
-                )}
+                <Text style={visualStyles.statusPartnerTag} numberOfLines={1}>
+                  {isShowingPartnerBattery ? partnerFirstLabel : "You"}
+                </Text>
                 <BatteryGlyph
                   level={effectiveBattery.level}
                   charging={effectiveBattery.charging}
