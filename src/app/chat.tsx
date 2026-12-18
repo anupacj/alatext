@@ -31,6 +31,7 @@ import VoiceRecorder from "../components/VoiceRecorder";
 import ChatSidebar from "../components/ChatSidebar";
 import { BlurView, BlurTargetView } from "expo-blur";
 import { useDissolve } from "dissolve-ui";
+import { webDustDissolve } from "../lib/webDustDissolve";
 import {
   getInitialCachedMessages,
   prewarmChatCache,
@@ -7684,18 +7685,30 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
   if (item.type === "wallpaper_deck" || item.type === "chat_avatar" || item.type === "msg_edit") return null;
 
   const { ref: dissolveRef, dissolving, dissolve } = useDissolve();
+  const [webDissolving, setWebDissolving] = useState(false);
   const dissolveStartedRef = useRef(false);
 
   useEffect(() => {
     if (!isDeleting || dissolveStartedRef.current) return;
     dissolveStartedRef.current = true;
-    dissolve({
-      preset: 'dust',
-      grain: 2,
-      duration: 1800,
-    }).finally(() => {
-      onFinishDelete?.(item.id);
-    });
+    if (Platform.OS === "web") {
+      setWebDissolving(true);
+      webDustDissolve(dissolveRef.current as unknown as HTMLElement, {
+        grain: 2,
+        duration: 1800,
+        maxGrains: 6000,
+      }).finally(() => {
+        onFinishDelete?.(item.id);
+      });
+    } else {
+      dissolve({
+        preset: 'dust',
+        grain: 2,
+        duration: 1800,
+      }).finally(() => {
+        onFinishDelete?.(item.id);
+      });
+    }
   }, [isDeleting, item.id, dissolve, onFinishDelete]);
 
   // Live entrance: only newly sending messages or fresh received messages animate (avoids second bounce on status update/ID swap)
@@ -8534,7 +8547,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
         style={animatedStyle}
         {...(!isDesktop && (Platform.OS !== "web" || (typeof window !== "undefined" && ("ontouchstart" in window || (navigator as any)?.maxTouchPoints > 0))) ? panResponder.panHandlers : {})}
       >
-      <View ref={dissolveRef} collapsable={false} style={{ opacity: dissolving ? 0 : 1 }}>
+      <View ref={dissolveRef} collapsable={false} style={{ opacity: (dissolving || webDissolving) ? 0 : 1 }}>
       <View
         style={[styles.messageContainer, item.isMe ? styles.messageContainerRight : styles.messageContainerLeft, { marginBottom: groupWithNext ? 3 : 10 }]}
       >
