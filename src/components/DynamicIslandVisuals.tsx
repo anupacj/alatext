@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useMemo, useState } from "react";
 import { View, Text, StyleSheet, Animated, Easing, Platform, TouchableOpacity, Image, PanResponder, NativeModules } from "react-native";
-import { User, Heart, ChevronLeft, MoreVertical, Volume2, Phone, Video, PhoneOff, Mic, MicOff, VideoOff, ChevronUp, Sparkles, Info, Compass, MapPin, RotateCcw, Navigation, Lock, ArrowUpRight, Battery, BatteryCharging, BatteryLow, BatteryWarning, Smile } from "lucide-react-native";
+import { User, Users, Heart, ChevronLeft, MoreVertical, Volume2, Phone, Video, PhoneOff, Mic, MicOff, VideoOff, ChevronUp, Sparkles, Info, Compass, MapPin, RotateCcw, Navigation, Lock, ArrowUpRight, Battery, BatteryCharging, BatteryLow, BatteryWarning, Smile } from "lucide-react-native";
 import { BlurView } from "expo-blur";
 import { NotchConfig, DynamicIslandAudioEvent } from "../utils/notchConfig";
 import { formatCoupleDistance, formatDataAge } from "../utils/coupleRadar";
@@ -502,8 +502,8 @@ export function DynamicIslandExpandedView({
     };
     const interval = setInterval(updateTime, 10000);
 
-    // Only poll locally as a fallback when parent does not supply battery props
-    const shouldPollLocal = selfBattery === null && partnerBattery === null;
+    // Only poll locally as a fallback when parent does not supply selfBattery
+    const shouldPollLocal = selfBattery === null;
     const fetchBattery = async () => {
       if (!shouldPollLocal) return;
       try {
@@ -527,14 +527,9 @@ export function DynamicIslandExpandedView({
       clearInterval(interval);
       if (batteryInterval) clearInterval(batteryInterval);
     };
-  }, [selfBattery === null && partnerBattery === null]);
+  }, [selfBattery === null]);
 
-  const effectiveBattery = partnerBattery ?? selfBattery ?? localBattery;
-  const isShowingPartnerBattery = partnerBattery !== null;
-  const partnerFirstLabel = useMemo(() => {
-    const trimmed = String(contactName || "").trim();
-    return trimmed ? trimmed.split(/\s+/)[0] : "Partner";
-  }, [contactName]);
+  const myEffectiveBattery = selfBattery ?? localBattery;
 
   const panResponder = useRef(
     PanResponder.create({
@@ -664,30 +659,52 @@ export function DynamicIslandExpandedView({
           ) : null}
         </View>
 
-        {/* Top-Right Cluster: Clean Device Time & Partner (or Self fallback) Battery % */}
+        {/* Top-Right Cluster: Device Time, Partner Battery (2-person icon) & Self Battery (1-person icon) */}
         <View style={visualStyles.headerStatusCluster}>
           <View style={visualStyles.statusMetaPill}>
             <Text style={visualStyles.statusTimeText}>{deviceTime}</Text>
-            {effectiveBattery !== null && (
+            {partnerBattery !== null && (
               <>
                 <View style={visualStyles.statusDotSep} />
-                <Text style={visualStyles.statusPartnerTag} numberOfLines={1}>
-                  {isShowingPartnerBattery ? partnerFirstLabel : "You"}
-                </Text>
-                <BatteryGlyph
-                  level={effectiveBattery.level}
-                  charging={effectiveBattery.charging}
-                  size={11}
-                  strokeWidth={1.75}
-                />
-                <Text
-                  style={[
-                    visualStyles.statusBatteryText,
-                    { color: getBatteryColor(effectiveBattery.level, effectiveBattery.charging) },
-                  ]}
-                >
-                  {effectiveBattery.level}%
-                </Text>
+                <View style={visualStyles.batteryMetricGroup}>
+                  <Users size={10} strokeWidth={2} color="rgba(255, 255, 255, 0.58)" />
+                  <BatteryGlyph
+                    level={partnerBattery.level}
+                    charging={partnerBattery.charging}
+                    size={11}
+                    strokeWidth={1.75}
+                  />
+                  <Text
+                    style={[
+                      visualStyles.statusBatteryText,
+                      { color: getBatteryColor(partnerBattery.level, partnerBattery.charging) },
+                    ]}
+                  >
+                    {partnerBattery.level}%
+                  </Text>
+                </View>
+              </>
+            )}
+            {myEffectiveBattery !== null && (
+              <>
+                <View style={visualStyles.statusDotSep} />
+                <View style={visualStyles.batteryMetricGroup}>
+                  <User size={10} strokeWidth={2} color="rgba(255, 255, 255, 0.58)" />
+                  <BatteryGlyph
+                    level={myEffectiveBattery.level}
+                    charging={myEffectiveBattery.charging}
+                    size={11}
+                    strokeWidth={1.75}
+                  />
+                  <Text
+                    style={[
+                      visualStyles.statusBatteryText,
+                      { color: getBatteryColor(myEffectiveBattery.level, myEffectiveBattery.charging) },
+                    ]}
+                  >
+                    {myEffectiveBattery.level}%
+                  </Text>
+                </View>
               </>
             )}
           </View>
@@ -1675,6 +1692,11 @@ const visualStyles = StyleSheet.create({
     fontWeight: "600",
     maxWidth: 44,
     letterSpacing: -0.1,
+  },
+  batteryMetricGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
   },
   lowBatContainer: {
     flex: 1,
