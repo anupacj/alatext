@@ -1461,22 +1461,50 @@ export default function ChatScreen() {
       }
     };
 
+    if (isDesktop) return;
+
+    const vk = typeof navigator !== "undefined" ? (navigator as any).virtualKeyboard : null;
+    const prevOverlaysContent = vk ? Boolean(vk.overlaysContent) : false;
+    if (vk) {
+      try {
+        vk.overlaysContent = true;
+      } catch {}
+    }
+
+    let settleTimer1: any = null;
+    let settleTimer2: any = null;
+
     const handleViewport = () => {
       resetScroll();
+      const docHeight = Math.round(document.documentElement.clientHeight || window.innerHeight);
+
+      // 1. Prefer Chrome VirtualKeyboard API when it reports an active keyboard rect
+      if (vk?.boundingRect && vk.boundingRect.height > 40) {
+        const kbH = Math.round(vk.boundingRect.height);
+        const topY = vk.boundingRect.y > 100
+          ? Math.round(vk.boundingRect.y)
+          : Math.max(200, docHeight - kbH);
+        setIsKeyboardOpen(true);
+        setVisualViewportHeight(topY);
+        setViewportBottom(0);
+        setTimeout(() => {
+          flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
+        }, 80);
+        return;
+      }
+
+      // 2. VisualViewport fallback (iOS Safari / browsers without VirtualKeyboard API)
       if (window.visualViewport) {
         const visualHeight = Math.ceil(window.visualViewport.height);
-        const layoutHeight = Math.round(document.documentElement.clientHeight || window.innerHeight);
         const offsetTop = Math.round(window.visualViewport.offsetTop || 0);
-        const diff = layoutHeight - (visualHeight + offsetTop);
+        const visibleBottom = visualHeight + offsetTop;
+        const diff = docHeight - visibleBottom;
         const isNarrowOrMobile = window.innerWidth < 768;
-        const layoutShrankForKeyboard = isNarrowOrMobile && window.screen && layoutHeight < window.screen.height * 0.78;
+        const layoutShrankForKeyboard = isNarrowOrMobile && window.screen && docHeight < window.screen.height * 0.78;
         const keyboardActive = diff > 80 || Boolean(layoutShrankForKeyboard);
 
         setIsKeyboardOpen(keyboardActive);
-        // Only override container height with visualViewportHeight when the browser did NOT shrink the layout viewport
-        // (e.g., iOS Safari). On Android Chrome with interactive-widget=resizes-content, #root already fits the keyboard
-        // cleanly, and forcing visualViewportHeight leaves a ~20px black strip above the keyboard in fullscreen.
-        setVisualViewportHeight(diff > 80 ? visualHeight : null);
+        setVisualViewportHeight(diff > 80 ? visibleBottom : null);
         setViewportBottom(0);
 
         if (keyboardActive) {
@@ -1494,34 +1522,48 @@ export default function ChatScreen() {
       }
     };
 
-    const handleFullscreen = () => {
-      resetScroll();
+    const scheduleSettleCheck = () => {
       handleViewport();
+      if (settleTimer1) clearTimeout(settleTimer1);
+      if (settleTimer2) clearTimeout(settleTimer2);
+      settleTimer1 = setTimeout(handleViewport, 120);
+      settleTimer2 = setTimeout(handleViewport, 320);
     };
-
-    if (isDesktop) return;
 
     // Run initial viewport calculation
     handleViewport();
 
+    if (vk?.addEventListener) {
+      vk.addEventListener("geometrychange", scheduleSettleCheck);
+    }
     if (window.visualViewport) {
-      window.visualViewport.addEventListener("resize", handleViewport);
+      window.visualViewport.addEventListener("resize", scheduleSettleCheck);
       window.visualViewport.addEventListener("scroll", handleViewport);
     }
-    window.addEventListener("resize", handleViewport);
+    window.addEventListener("resize", scheduleSettleCheck);
     window.addEventListener("scroll", handleViewport);
-    document.addEventListener("fullscreenchange", handleFullscreen);
-    document.addEventListener("webkitfullscreenchange", handleFullscreen);
+    document.addEventListener("focusin", scheduleSettleCheck);
+    document.addEventListener("fullscreenchange", scheduleSettleCheck);
+    document.addEventListener("webkitfullscreenchange", scheduleSettleCheck);
 
     return () => {
+      if (settleTimer1) clearTimeout(settleTimer1);
+      if (settleTimer2) clearTimeout(settleTimer2);
+      if (vk) {
+        vk.removeEventListener?.("geometrychange", scheduleSettleCheck);
+        try {
+          vk.overlaysContent = prevOverlaysContent;
+        } catch {}
+      }
       if (window.visualViewport) {
-        window.visualViewport.removeEventListener("resize", handleViewport);
+        window.visualViewport.removeEventListener("resize", scheduleSettleCheck);
         window.visualViewport.removeEventListener("scroll", handleViewport);
       }
-      window.removeEventListener("resize", handleViewport);
+      window.removeEventListener("resize", scheduleSettleCheck);
       window.removeEventListener("scroll", handleViewport);
-      document.removeEventListener("fullscreenchange", handleFullscreen);
-      document.removeEventListener("webkitfullscreenchange", handleFullscreen);
+      document.removeEventListener("focusin", scheduleSettleCheck);
+      document.removeEventListener("fullscreenchange", scheduleSettleCheck);
+      document.removeEventListener("webkitfullscreenchange", scheduleSettleCheck);
     };
   }, [isDesktop]);
 
@@ -4217,11 +4259,11 @@ export default function ChatScreen() {
   const chatViewContent = (
     <RNAnimated.View
       style={{
-        flex: (!isDesktop && Platform.OS === "web" && visualViewportHeight) ? undefined : 1,
-        flexGrow: (!isDesktop && Platform.OS === "web" && visualViewportHeight) ? 0 : 1,
+        flex: 1,
+        flexGrow: 1,
         flexShrink: 0,
-        height: (!isDesktop && Platform.OS === "web" && visualViewportHeight) ? visualViewportHeight : "100%",
-        maxHeight: (!isDesktop && Platform.OS === "web" && visualViewportHeight) ? visualViewportHeight : "100%",
+        height: "100%",
+        maxHeight: "100%",
         backgroundColor: (isAmoled || showWallpaper) ? "#000000" : theme.background,
         overflow: "hidden",
         borderRadius: screenRadius,
@@ -4288,7 +4330,15 @@ export default function ChatScreen() {
           ]}
         />
       )}
-      <View style={[styles.container, { backgroundColor: "transparent" }]}>
+      <View
+        style={[
+          styles.container,
+          { backgroundColor: "transparent" },
+          (!isDesktop && Platform.OS === "web" && visualViewportHeight)
+            ? { flex: undefined, flexGrow: 0, height: visualViewportHeight, maxHeight: visualViewportHeight }
+            : null,
+        ]}
+      >
         {(isIslandExpanded || callState.status !== "idle") && (
           <Pressable
             style={[StyleSheet.absoluteFill, { zIndex: 45 }]}
