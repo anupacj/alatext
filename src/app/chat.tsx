@@ -1548,15 +1548,27 @@ export default function ChatScreen() {
           setIsKeyboardOpen(false);
           return;
         }
+        const kbHeight = Math.round(r.height);
+        const vv = window.visualViewport;
+        const vvDiff = vv ? Math.max(0, Math.round(kavBottom - (vv.height + (vv.offsetTop || 0)))) : 0;
         const browserShrankBy = fullKavHeight > 0 ? Math.max(0, fullKavHeight - kavBottom) : 0;
         let nextLift = 0;
-        if (browserShrankBy >= r.height * 0.6) {
-          // Browser (e.g. Samsung in fullscreen) already shrank the layout container for the keyboard
-          nextLift = Math.max(0, Math.round(r.height - browserShrankBy));
+
+        if (vvDiff > 80) {
+          // Layout container stayed taller than the visible viewport (e.g. fullscreen overlay gap)
+          nextLift = vvDiff;
+        } else if (browserShrankBy >= kbHeight * 0.6) {
+          // Browser already shrank the layout container for the keyboard (resizes-content mode)
+          nextLift = Math.max(0, kbHeight - browserShrankBy);
         } else {
-          const rawLift = Math.max(0, Math.round(kavBottom - r.y));
-          // Sanity guard: if rawLift exceeds 55% of the container height, the container already shrank
-          nextLift = rawLift > kavBottom * 0.55 ? 0 : Math.min(rawLift, Math.round(r.height));
+          const liftFromY = Math.max(0, Math.round(kavBottom - r.y));
+          const yMatchesContainer = Math.abs(liftFromY - kbHeight) <= 60 && liftFromY <= kavBottom * 0.58;
+          if (yMatchesContainer) {
+            nextLift = liftFromY;
+          } else {
+            // Samsung fullscreen: r.y can be shifted upward while kavBottom stayed full height; use r.height directly
+            nextLift = (fullKavHeight === 0 && kbHeight > kavBottom * 0.62) ? 0 : kbHeight;
+          }
         }
         setViewportBottom(nextLift);
         setIsKeyboardOpen(true);
@@ -1575,6 +1587,7 @@ export default function ChatScreen() {
       update();
       vk.addEventListener("geometrychange", update);
       window.addEventListener("resize", update);
+      window.visualViewport?.addEventListener("resize", update);
       const kavEl = document.getElementById("chat-kav-container");
       const ro = typeof ResizeObserver !== "undefined" && kavEl ? new ResizeObserver(update) : null;
       if (ro && kavEl) ro.observe(kavEl);
@@ -1582,6 +1595,7 @@ export default function ChatScreen() {
         if (rafId !== null) cancelAnimationFrame(rafId);
         vk.removeEventListener("geometrychange", update);
         window.removeEventListener("resize", update);
+        window.visualViewport?.removeEventListener("resize", update);
         ro?.disconnect();
         try {
           vk.overlaysContent = false;
