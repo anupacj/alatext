@@ -2010,6 +2010,26 @@ export default function ChatScreen() {
         }
       }
 
+      // Restore persisted sticker size scale (personal or newer partner-synced shared setting)
+      try {
+        const userKey = `sticker_size_chat_${id}_user_${user.id}`;
+        const sharedKey = `sticker_size_chat_${id}_shared`;
+        const { data: stickerRows } = await supabase
+          .from("app_settings")
+          .select("key, value")
+          .in("key", [userKey, sharedKey]);
+        const userRow = stickerRows?.find((r: any) => r.key === userKey)?.value;
+        const sharedRow = stickerRows?.find((r: any) => r.key === sharedKey)?.value;
+        if (sharedRow?.size && (!userRow || (sharedRow.updatedAt || 0) >= (userRow.updatedAt || 0))) {
+          mergedSettings.sticker_size = sharedRow.size;
+        } else if (userRow?.size) {
+          mergedSettings.sticker_size = userRow.size;
+        }
+        if (userRow?.syncPartner !== undefined) {
+          mergedSettings.sticker_size_sync_partner = !!userRow.syncPartner;
+        }
+      } catch (e) {}
+
       setChatSettings(mergedSettings);
       AsyncStorage.setItem(`chat_${id}_settings`, JSON.stringify(mergedSettings)).catch(() => {});
       const { data: chatData } = await supabase.from("chats").select("*").eq("id", id).single();
@@ -2621,6 +2641,15 @@ export default function ChatScreen() {
           const { userId, avatarUrl } = payload.payload;
           setChatAvatars(prev => ({ ...prev, [userId]: avatarUrl || null }));
         }
+      })
+      .on("broadcast", { event: "sticker_size_sync" }, (payload: any) => {
+        const p = payload?.payload;
+        if (!p || p.sender_id === user.id || !p.size) return;
+        setChatSettings((prev: any) => {
+          const next = { ...(prev || {}), sticker_size: p.size };
+          AsyncStorage.setItem(`chat_${id}_settings`, JSON.stringify(next)).catch(() => {});
+          return next;
+        });
       })
       .on("broadcast", { event: "wallpaper_sync" }, (payload: any) => {
         const p = payload?.payload;
@@ -6150,6 +6179,17 @@ export default function ChatScreen() {
               const newNick = newSettings.partner_nickname || newSettings.nickname || null;
               setTargetUser((prev: any) => prev ? { ...prev, nickname: newNick } : prev);
             }
+            if (newSettings.sticker_size_sync_partner && typingChannelRef.current) {
+              typingChannelRef.current.send({
+                type: "broadcast",
+                event: "sticker_size_sync",
+                payload: {
+                  size: newSettings.sticker_size || "small",
+                  sender_id: user.id,
+                  updatedAt: Date.now(),
+                },
+              });
+            }
           }} 
           onSendAlert={handleSendAlert} 
           myProfile={myProfile}
@@ -7917,7 +7957,13 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
       return <MediaAlbumGrid items={albumGroup} setImageViewerUrl={setImageViewerUrl} />;
     }
     if (item.type === "sticker") {
-      const stickerDim = Platform.OS === "web" ? 104 : 128;
+      const stickerScaleMode = chatSettings?.sticker_size || "small";
+      const stickerDim =
+        stickerScaleMode === "massive"
+          ? (Platform.OS === "web" ? 204 : 228)
+          : stickerScaleMode === "big"
+            ? (Platform.OS === "web" ? 156 : 180)
+            : (Platform.OS === "web" ? 104 : 128);
       const stickerOpacity = (chatSettings?.screen_dim > 0) ? Math.max(0.55, 1 - (chatSettings.screen_dim * 0.45)) : 1;
       const isLottieSticker = typeof item.text === "string" && item.text.includes(".json");
       const isVideoSticker = typeof item.text === "string" && item.text.includes(".webm");
@@ -8475,6 +8521,7 @@ const areMessageRowsEqual = (prev: any, next: any) => {
   if (prev.chatSettings?.bubble_color_sent !== next.chatSettings?.bubble_color_sent) return false;
   if (prev.chatSettings?.bubble_color_received !== next.chatSettings?.bubble_color_received) return false;
   if (prev.chatSettings?.font_family !== next.chatSettings?.font_family) return false;
+  if (prev.chatSettings?.sticker_size !== next.chatSettings?.sticker_size) return false;
 
   // Check neighbor message IDs to know if grouping / clump changed
   const prevNext = prev.messages[prev.index - 1]?.id;

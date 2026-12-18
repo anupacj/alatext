@@ -201,6 +201,14 @@ export const FONT_OPTIONS = [
   { label: "Silkscreen", value: "Silkscreen" },
 ];
 
+export type StickerSizeOption = "small" | "big" | "massive";
+
+export const STICKER_SIZES: { label: string; value: StickerSizeOption; sub: string; previewDim: number }[] = [
+  { label: "Small", value: "small", sub: "Classic", previewDim: 16 },
+  { label: "Big", value: "big", sub: "Telegram", previewDim: 22 },
+  { label: "Massive", value: "massive", sub: "XL Energy", previewDim: 28 },
+];
+
 export type SettingsTab = "profile" | "appearance" | "wallpaper" | "sound" | "notch" | "danger";
 
 export const SETTINGS_TABS: { id: SettingsTab; label: string; icon: any; subtitle: string }[] = [
@@ -311,6 +319,8 @@ export default function ChatSettingsModal({
   const [bubbleColorSent, setBubbleColorSent] = useState(currentSettings?.bubble_color_sent || "#5865F2");
   const [bubbleColorReceived, setBubbleColorReceived] = useState(currentSettings?.bubble_color_received || "#2b2d31");
   const [bubbleShape, setBubbleShape] = useState(currentSettings?.bubble_shape || "round");
+  const [stickerSize, setStickerSize] = useState<StickerSizeOption>(currentSettings?.sticker_size || "small");
+  const [syncStickerWithPartner, setSyncStickerWithPartner] = useState<boolean>(!!currentSettings?.sticker_size_sync_partner);
   const [gradientEnabled, setGradientEnabled] = useState(currentSettings?.bubble_gradient_enabled || false);
   const [gradientColor2, setGradientColor2] = useState(currentSettings?.bubble_gradient_color2 || "#a78bfa");
   const [wallpaperDoodle, setWallpaperDoodle] = useState(currentSettings?.wallpaper_doodle || "none");
@@ -508,6 +518,8 @@ export default function ChatSettingsModal({
         if (currentSettings.bubble_color_sent) setBubbleColorSent(currentSettings.bubble_color_sent);
         if (currentSettings.bubble_color_received) setBubbleColorReceived(currentSettings.bubble_color_received);
         if (currentSettings.bubble_shape) setBubbleShape(currentSettings.bubble_shape);
+        if (currentSettings.sticker_size) setStickerSize(currentSettings.sticker_size);
+        if (currentSettings.sticker_size_sync_partner !== undefined) setSyncStickerWithPartner(!!currentSettings.sticker_size_sync_partner);
         if (currentSettings.bubble_gradient_enabled !== undefined) setGradientEnabled(currentSettings.bubble_gradient_enabled);
         if (currentSettings.bubble_gradient_color2) setGradientColor2(currentSettings.bubble_gradient_color2);
         if (currentSettings.wallpaper_doodle) setWallpaperDoodle(currentSettings.wallpaper_doodle);
@@ -1101,8 +1113,35 @@ export default function ChatSettingsModal({
           screen_dim: screenDim,
           auto_match_bubbles: autoMatchBubbles,
           personal_color_override: personalColorOverride,
+          sticker_size: stickerSize,
+          sticker_size_sync_partner: syncStickerWithPartner,
         };
         await AsyncStorage.setItem(`chat_${chatId}_settings`, JSON.stringify(merged));
+      } catch (e) {}
+
+      // Persist sticker size preference in Supabase app_settings (personal + optional shared partner sync)
+      try {
+        const nowTs = Date.now();
+        await supabase.from("app_settings").upsert({
+          key: `sticker_size_chat_${chatId}_user_${userId}`,
+          value: {
+            size: stickerSize,
+            syncPartner: syncStickerWithPartner,
+            updatedAt: nowTs,
+          },
+          updated_at: new Date().toISOString(),
+        });
+        if (syncStickerWithPartner) {
+          await supabase.from("app_settings").upsert({
+            key: `sticker_size_chat_${chatId}_shared`,
+            value: {
+              size: stickerSize,
+              updatedBy: userId,
+              updatedAt: nowTs,
+            },
+            updated_at: new Date().toISOString(),
+          });
+        }
       } catch (e) {}
 
       // Persist full deck and notify partner in real-time
@@ -1139,6 +1178,8 @@ export default function ChatSettingsModal({
           auto_match_bubbles: autoMatchBubbles,
           personal_color_override: personalColorOverride,
           wallpaper_deck: finalDeck,
+          sticker_size: stickerSize,
+          sticker_size_sync_partner: syncStickerWithPartner,
         });
       }
       onClose();
@@ -1485,6 +1526,57 @@ export default function ChatSettingsModal({
             </TouchableOpacity>
           ))}
         </ScrollView>
+
+        {/* STICKER SIZE SCALE */}
+        <Text style={[styles.sectionTitle, { marginTop: 4 }]}>Sticker size</Text>
+        <View style={styles.shapeRow}>
+          {STICKER_SIZES.map((s) => {
+            const isSelected = stickerSize === s.value;
+            return (
+              <TouchableOpacity
+                key={s.value}
+                style={[styles.shapeBtn, isSelected && styles.shapeBtnSelected, { minHeight: 74, justifyContent: "space-between" }]}
+                onPress={() => setStickerSize(s.value)}
+              >
+                <View style={{ height: 30, justifyContent: "center", alignItems: "center" }}>
+                  <View
+                    style={{
+                      width: s.previewDim,
+                      height: s.previewDim,
+                      borderRadius: Math.round(s.previewDim * 0.28),
+                      backgroundColor: isSelected ? (theme.accent || "#5865F2") : "rgba(255,255,255,0.18)",
+                      borderWidth: 1,
+                      borderColor: isSelected ? "#ffffff" : "rgba(255,255,255,0.22)",
+                    }}
+                  />
+                </View>
+                <View style={{ alignItems: "center" }}>
+                  <Text style={[styles.shapeLabel, isSelected && { color: theme.text, fontWeight: "600" }]}>
+                    {s.label}
+                  </Text>
+                  <Text style={{ fontSize: 10, color: theme.textMuted, marginTop: 1 }}>
+                    {s.sub}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        <View style={[styles.toggleRow, { marginTop: 10, marginBottom: 16 }]}>
+          <View style={{ flex: 1, paddingRight: 12 }}>
+            <Text style={styles.toggleLabel}>Apply for partner too</Text>
+            <Text style={styles.toggleSub}>
+              Partner sees the same sticker scale on their screen
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={[styles.toggle, syncStickerWithPartner && styles.toggleOn]}
+            onPress={() => setSyncStickerWithPartner(!syncStickerWithPartner)}
+          >
+            <View style={[styles.toggleThumb, syncStickerWithPartner && styles.toggleThumbOn]} />
+          </TouchableOpacity>
+        </View>
       </View>
     );
   };
