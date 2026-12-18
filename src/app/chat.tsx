@@ -6429,9 +6429,9 @@ const createStyles = (isAmoled: boolean, theme: any, isDesktop: boolean = false)
   checkIcon: { marginLeft: 3 },
   inlineImage: { maxWidth: 280, maxHeight: 320, minWidth: 140, minHeight: 100, width: "100%", height: "auto", borderRadius: 12, resizeMode: "cover" },
   replyQuote: {
-    borderRadius: 8,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
+    borderRadius: 13,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     marginBottom: 4,
     borderLeftWidth: 3.5,
     borderLeftColor: accent,
@@ -6907,9 +6907,9 @@ const DynamicImage = React.memo(({ uri, onPress, style, item, showTail = false, 
     if (!showTail) return "";
     if (isMe) {
       const bw = computedW;
-      return `M ${r} 0 L ${bw + 6.8} 0 C ${bw + 8.1} 0 ${bw + 8.3} 1.4 ${bw + 7.3} 2.5 C ${bw + 4.3} 5.5 ${bw + 1.8} 8.3 ${bw} 12 L ${bw} ${h - r} Q ${bw} ${h} ${bw - r} ${h} L ${r} ${h} Q 0 ${h} 0 ${h - r} L 0 ${r} Q 0 0 ${r} 0 Z`;
+      return `M ${r} 0 L ${bw + 5.4} 0 C ${bw + 7.6} 0 ${bw + 8.2} 2.0 ${bw + 6.7} 3.5 C ${bw + 4.2} 6.0 ${bw + 1.8} 8.6 ${bw} 12 L ${bw} ${h - r} Q ${bw} ${h} ${bw - r} ${h} L ${r} ${h} Q 0 ${h} 0 ${h - r} L 0 ${r} Q 0 0 ${r} 0 Z`;
     }
-    return `M 1.2 0 L ${totalW - r} 0 Q ${totalW} 0 ${totalW} ${r} L ${totalW} ${h - r} Q ${totalW} ${h} ${totalW - r} ${h} L ${8 + r} ${h} Q 8 ${h} 8 ${h - r} L 8 12 C 6.2 8.3 3.7 5.5 0.7 2.5 C -0.3 1.4 -0.1 0 1.2 0 Z`;
+    return `M 2.6 0 L ${totalW - r} 0 Q ${totalW} 0 ${totalW} ${r} L ${totalW} ${h - r} Q ${totalW} ${h} ${totalW - r} ${h} L ${8 + r} ${h} Q 8 ${h} 8 ${h - r} L 8 12 C 6.2 8.6 3.8 6.0 1.3 3.5 C -0.2 2.0 0.4 0 2.6 0 Z`;
   }, [showTail, isMe, computedW, totalW, h, r]);
 
   const clipId = useMemo(() => `photo_clip_${(item?.id || Math.random().toString(36).slice(2)).replace(/[^a-zA-Z0-9_-]/g, "")}`, [item?.id]);
@@ -7602,7 +7602,10 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
 
   const isSinglePhoto = item.type === "image" && !(isAlbumLeader && albumGroup.length > 1);
   const showBubbleTail = !groupWithPrev && item.type !== "sticker" && !isSinglePhoto;
-  const effectiveRadius = (item.type === "text" || !item.type) && item.reply_to_id ? Math.min(radius, 12) : radius;
+  const effectiveRadius = radius;
+  const bubbleTailPath = item.isMe
+    ? "M 0 0 L 5.4 0 C 7.6 0 8.2 2.0 6.7 3.5 C 4.2 6.0 1.8 8.6 0 12 Z"
+    : "M 8 0 L 2.6 0 C 0.4 0 -0.2 2.0 1.3 3.5 C 3.8 6.0 6.2 8.6 8 12 Z";
   const tailFillColor = isLove
     ? (item.isMe ? "#fb7185" : "#be123c")
     : (item.isMe ? (gradientEnabled ? gradientColor2 : sentColor) : receivedColor);
@@ -8088,7 +8091,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
                   pointerEvents="none"
                 >
                   <Path
-                    d={item.isMe ? "M 0 0 L 6.8 0 C 8.1 0 8.3 1.4 7.3 2.5 C 4.3 5.5 1.8 8.3 0 12 Z" : "M 8 0 L 1.2 0 C -0.1 0 -0.3 1.4 0.7 2.5 C 3.7 5.5 6.2 8.3 8 12 Z"}
+                    d={bubbleTailPath}
                     fill={tailFillColor}
                   />
                 </Svg>
@@ -8112,7 +8115,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
                   pointerEvents="none"
                 >
                   <Path
-                    d="M 0 0 L 6.8 0 C 8.1 0 8.3 1.4 7.3 2.5 C 4.3 5.5 1.8 8.3 0 12 Z"
+                    d={bubbleTailPath}
                     fill={tailFillColor}
                   />
                 </Svg>
@@ -8134,7 +8137,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
                   pointerEvents="none"
                 >
                   <Path
-                    d={item.isMe ? "M 0 0 L 6.8 0 C 8.1 0 8.3 1.4 7.3 2.5 C 4.3 5.5 1.8 8.3 0 12 Z" : "M 8 0 L 1.2 0 C -0.1 0 -0.3 1.4 0.7 2.5 C 3.7 5.5 6.2 8.3 8 12 Z"}
+                    d={bubbleTailPath}
                     fill={tailFillColor}
                   />
                 </Svg>
