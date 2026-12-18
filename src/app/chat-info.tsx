@@ -1688,8 +1688,6 @@ export default function ChatInfoScreen() {
                   <ArrowLeft size={19} color="#ffffff" />
                 </TouchableOpacity>
 
-                <View style={styles.heroTopCenterPill} />
-
                 <TouchableOpacity
                   style={[
                     styles.heroCircleGlassBtn,
@@ -1732,7 +1730,7 @@ export default function ChatInfoScreen() {
                   </Text>
                 </View>
 
-                {/* 3 Circular White Action Buttons */}
+                {/* 3 Sleek Frosted Circular Action Buttons */}
                 <View style={styles.heroCallActionRow}>
                   {/* 1. Chat */}
                   <TouchableOpacity
@@ -1741,7 +1739,7 @@ export default function ChatInfoScreen() {
                     activeOpacity={0.8}
                     accessibilityLabel="Chat"
                   >
-                    <MessageSquare size={19} color="#0d5c66" />
+                    <MessageSquare size={18} color="#ffffff" />
                   </TouchableOpacity>
 
                   {/* 2. Audio Call */}
@@ -1751,7 +1749,7 @@ export default function ChatInfoScreen() {
                     activeOpacity={0.8}
                     accessibilityLabel="Audio Call"
                   >
-                    <Phone size={19} color="#0d5c66" />
+                    <Phone size={18} color="#ffffff" />
                   </TouchableOpacity>
 
                   {/* 3. Video Call */}
@@ -1761,57 +1759,50 @@ export default function ChatInfoScreen() {
                     activeOpacity={0.8}
                     accessibilityLabel="Video Call"
                   >
-                    <Video size={19} color="#0d5c66" />
+                    <Video size={18} color="#ffffff" />
                   </TouchableOpacity>
                 </View>
               </View>
             </View>
 
             {/* ========================================================= */}
-            {/* 3 STATS BADGES CARD (Horizontal Row: Icon + Value/Label)   */}
+            {/* 3 STATS BADGES CARD (Clean Minimal Divider Row)            */}
             {/* ========================================================= */}
             <View
               style={[
                 styles.statsCardContainer,
                 {
-                  backgroundColor: isAmoled ? "#121214" : (theme.isDark !== false ? "#161820" : "#ffffff"),
+                  backgroundColor: isAmoled ? "#121214" : (theme.isDark !== false ? "rgba(255,255,255,0.03)" : "#ffffff"),
                   borderColor: isAmoled ? "#242428" : (theme.isDark !== false ? "rgba(255,255,255,0.08)" : "#e2e8f0"),
                 },
               ]}
             >
               {/* Stat 1: Messages */}
               <View style={styles.statCol}>
-                <View style={[styles.statIconCircle, { backgroundColor: isAmoled ? "#1e1e24" : "rgba(13,92,102,0.12)" }]}>
-                  <Clock size={17} color="#0d5c66" />
-                </View>
                 <View style={styles.statTextCol}>
                   <Text style={[styles.statValueText, { color: theme.text }]} numberOfLines={1}>
-                    {totalMessagesCount >= 100
-                      ? `${(Math.floor(totalMessagesCount / 100) * 100).toLocaleString()}+`
-                      : (totalMessagesCount > 0 ? `${totalMessagesCount}` : "100+")}
+                    {totalMessagesCount > 0 ? totalMessagesCount.toLocaleString() : "—"}
                   </Text>
                   <Text style={[styles.statLabelText, { color: theme.textMuted }]} numberOfLines={1}>Messages</Text>
                 </View>
               </View>
 
+              <View style={[styles.statDivider, { backgroundColor: borderCol }]} />
+
               {/* Stat 2: Media Shared */}
               <View style={styles.statCol}>
-                <View style={[styles.statIconCircle, { backgroundColor: isAmoled ? "#1e1e24" : "rgba(13,92,102,0.12)" }]}>
-                  <ImageIcon size={17} color="#0d5c66" />
-                </View>
                 <View style={styles.statTextCol}>
                   <Text style={[styles.statValueText, { color: theme.text }]} numberOfLines={1}>
-                    {sharedMedia.length > 0 ? `${sharedMedia.length}+` : "0"}
+                    {sharedMedia.length}
                   </Text>
                   <Text style={[styles.statLabelText, { color: theme.textMuted }]} numberOfLines={1}>Shared</Text>
                 </View>
               </View>
 
-              {/* Stat 3: Distance (Clean value, no truncation) */}
+              <View style={[styles.statDivider, { backgroundColor: borderCol }]} />
+
+              {/* Stat 3: Distance */}
               <View style={styles.statCol}>
-                <View style={[styles.statIconCircle, { backgroundColor: isAmoled ? "#1e1e24" : "rgba(13,92,102,0.12)" }]}>
-                  <Navigation size={17} color="#0d5c66" />
-                </View>
                 <View style={styles.statTextCol}>
                   <Text style={[styles.statValueText, { color: theme.text }]} numberOfLines={1}>
                     {accurateDistance
@@ -3525,21 +3516,16 @@ function createStyles(theme: any, isDesktop: boolean, isAmoled: boolean) {
     oceanHeroContainer: {
       width: "100%",
       maxWidth: isDesktop ? 680 : "100%",
-      height: isDesktop ? 400 : 430,
+      height: isDesktop ? 340 : 370,
       backgroundColor: "#000000",
-      borderBottomLeftRadius: 32,
-      borderBottomRightRadius: 32,
-      paddingTop: Platform.OS === "web" ? 20 : 52,
-      paddingBottom: 22,
-      paddingHorizontal: 20,
+      borderBottomLeftRadius: 24,
+      borderBottomRightRadius: 24,
+      paddingTop: Platform.OS === "web" ? 18 : 50,
+      paddingBottom: 20,
+      paddingHorizontal: 18,
       overflow: "hidden",
       position: "relative",
       justifyContent: "space-between",
-      ...(Platform.OS === "web"
-        ? ({
-            boxShadow: "0 12px 36px rgba(0, 0, 0, 0.45)",
-          } as any)
-        : {}),
     },
     heroBlurredBackdrop: {
       position: "absolute",
@@ -3664,15 +3650,18 @@ function createStyles(theme: any, isDesktop: boolean, isAmoled: boolean) {
       gap: 10,
     },
     heroWhiteActionBtn: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      backgroundColor: "#ffffff",
+      width: 42,
+      height: 42,
+      borderRadius: 21,
+      backgroundColor: "rgba(255, 255, 255, 0.16)",
+      borderWidth: 1,
+      borderColor: "rgba(255, 255, 255, 0.24)",
       alignItems: "center",
       justifyContent: "center",
       ...(Platform.OS === "web"
         ? ({
-            boxShadow: "0 6px 18px rgba(0,0,0,0.2)",
+            backdropFilter: "blur(16px)",
+            WebkitBackdropFilter: "blur(16px)",
             cursor: "pointer",
           } as any)
         : {}),
@@ -3688,33 +3677,28 @@ function createStyles(theme: any, isDesktop: boolean, isAmoled: boolean) {
       width: isDesktop ? 680 : "92%",
       marginTop: 14,
       marginBottom: 6,
-      paddingVertical: 14,
-      paddingHorizontal: 14,
-      borderRadius: 20,
+      paddingVertical: 12,
+      paddingHorizontal: 10,
+      borderRadius: 16,
       borderWidth: 1,
       zIndex: 10,
-      ...(Platform.OS === "web"
-        ? ({
-            boxShadow: "0 4px 16px rgba(0,0,0,0.06)",
-          } as any)
-        : {}),
     },
     statCol: {
       flex: 1,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      gap: 8,
     },
     statIconCircle: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
+      width: 32,
+      height: 32,
+      borderRadius: 16,
       alignItems: "center",
       justifyContent: "center",
     },
     statTextCol: {
       flexDirection: "column",
+      alignItems: "center",
       justifyContent: "center",
     },
     statValueText: {
@@ -3761,12 +3745,12 @@ function createStyles(theme: any, isDesktop: boolean, isAmoled: boolean) {
       ...(Platform.OS === "web" ? ({ cursor: "pointer" } as any) : {}),
     },
     actionPillBtnActive: {
-      backgroundColor: "#0d5c66",
-      borderColor: "#0d5c66",
+      backgroundColor: theme.accent || "#5865F2",
+      borderColor: theme.accent || "#5865F2",
     },
     actionPillBtnActiveVault: {
-      backgroundColor: "#0d5c66",
-      borderColor: "#0d5c66",
+      backgroundColor: theme.accent || "#5865F2",
+      borderColor: theme.accent || "#5865F2",
     },
     actionPillText: {
       fontSize: 12,
@@ -4108,8 +4092,8 @@ function createStyles(theme: any, isDesktop: boolean, isAmoled: boolean) {
       WebkitBackdropFilter: "blur(16px)",
     } as any,
     filterChipActive: {
-      backgroundColor: "#0d5c66",
-      borderColor: "rgba(20, 184, 166, 0.6)",
+      backgroundColor: theme.accent || "#5865F2",
+      borderColor: theme.accent || "#5865F2",
     },
     filterChipText: {
       color: isAmoled ? "#a1a1aa" : theme.textMuted,

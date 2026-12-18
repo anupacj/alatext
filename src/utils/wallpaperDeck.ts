@@ -897,12 +897,16 @@ export function getSmartBubbleColors(slot: WallpaperSlot): { sent: string; recei
       hash |= 0;
     }
     const palettes = [
-      { sent: "#d97706", received: "#231810" }, // Amber / Warm espresso
+      { sent: "#d97706", received: "#172033" }, // Amber / Midnight navy
       { sent: "#2563eb", received: "#132135" }, // Royal blue / Deep navy
-      { sent: "#059669", received: "#11261d" }, // Emerald / Dark spruce
-      { sent: "#db2777", received: "#2d1320" }, // Rose / Plum
+      { sent: "#059669", received: "#112622" }, // Emerald / Dark pine teal
+      { sent: "#db2777", received: "#2a1428" }, // Rose / Deep plum
       { sent: "#7c3aed", received: "#1f1535" }, // Violet / Midnight purple
-      { sent: "#ea580c", received: "#29160e" }, // Sunset orange / Dark cedar
+      { sent: "#0891b2", received: "#12262e" }, // Cyan / Abyssal teal
+      { sent: "#e11d48", received: "#2d141d" }, // Crimson / Dark wine
+      { sent: "#4f46e5", received: "#181b38" }, // Indigo / Deep slate indigo
+      { sent: "#16a34a", received: "#13251b" }, // Forest / Dark spruce
+      { sent: "#ea580c", received: "#1f2430" }, // Sunset / Charcoal slate
     ];
     return palettes[Math.abs(hash) % palettes.length];
   }

@@ -78,9 +78,11 @@ function getFallbackPalette(url: string): ExtractedPalette {
     hash = (hash << 5) - hash + url.charCodeAt(i);
     hash |= 0;
   }
-  const hue = Math.abs(hash) % 360;
-  const [sr, sg, sb] = hslToRgb(hue, 0.65, 0.42);
-  const [rr, rg, rb] = hslToRgb(hue, 0.25, 0.16);
+  const coolDarkHues = [215, 192, 162, 268, 332, 238, 175, 290];
+  const sentHue = Math.abs(hash) % 360;
+  const recvHue = coolDarkHues[Math.abs(hash >> 3) % coolDarkHues.length];
+  const [sr, sg, sb] = hslToRgb(sentHue, 0.68, 0.43);
+  const [rr, rg, rb] = hslToRgb(recvHue, 0.38, 0.16);
 
   return {
     sent: rgbToHex(sr, sg, sb),
@@ -197,10 +199,28 @@ export async function extractPaletteFromImageUrl(imageUrl: string): Promise<Extr
             const [sr, sg, sb] = hslToRgb(domH, Math.min(0.85, Math.max(0.55, domS)), sentLightness);
 
             // Craft harmonious Received color:
-            // Either complementary hue (+180 deg) or deep dark tinted slate
-            const compH = (domH + 180) % 360;
-            // In dark mode, received bubble should be dark, subtle, and tinted with complementary hue
-            const [rr, rg, rb] = hslToRgb(compH, 0.28, 0.17);
+            // Prefer a secondary distinct bucket hue if present, otherwise use a rich cool/jewel offset
+            // avoiding muddy brown hues (18-52 deg) at dark lightness.
+            let recvH = (domH + 145) % 360;
+            let bestSecondScore = -1;
+            for (let i = 0; i < 12; i++) {
+              const bkt = buckets[i];
+              if (bkt.count === 0) continue;
+              const bHue = i * 30 + 15;
+              const hueDist = Math.min(Math.abs(bHue - domH), 360 - Math.abs(bHue - domH));
+              if (hueDist < 45) continue;
+              const avgS = bkt.totalS / bkt.count;
+              const score = bkt.count * (1 + avgS * 1.5);
+              if (score > bestSecondScore) {
+                bestSecondScore = score;
+                recvH = rgbToHsl(bkt.r / bkt.count, bkt.g / bkt.count, bkt.b / bkt.count)[0];
+              }
+            }
+            if (recvH >= 18 && recvH <= 52) {
+              // Shift muddy dark-brown hues into deep slate-navy or plum
+              recvH = domH > 180 ? 222 : 275;
+            }
+            const [rr, rg, rb] = hslToRgb(recvH, 0.38, 0.16);
 
             resolve({
               sent: rgbToHex(sr, sg, sb),

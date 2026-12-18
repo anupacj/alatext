@@ -1080,6 +1080,17 @@ export default function ChatScreen() {
           const colors = getSmartBubbleColors(nextSlot);
           next.bubble_color_sent = colors.sent;
           next.bubble_color_received = colors.received;
+          if (nextSlot.url) {
+            resolveSmartBubbleColors(nextSlot).then((dyn) => {
+              setChatSettings((p: any) => {
+                if (!p || p.personal_color_override) return p;
+                if (p.bubble_color_sent === dyn.sent && p.bubble_color_received === dyn.received) return p;
+                const up = { ...p, bubble_color_sent: dyn.sent, bubble_color_received: dyn.received };
+                AsyncStorage.setItem(`chat_${id}_settings`, JSON.stringify(up)).catch(() => {});
+                return up;
+              });
+            });
+          }
         }
         AsyncStorage.setItem(`chat_${id}_settings`, JSON.stringify(next)).catch(() => {});
         return next;
@@ -2084,16 +2095,18 @@ export default function ChatScreen() {
         }
       }
 
-      // Restore persisted sticker size scale (personal or newer partner-synced shared setting)
+      // Restore persisted sticker size & bubble scale (personal or newer partner-synced shared setting)
       try {
         const userKey = `sticker_size_chat_${id}_user_${user.id}`;
         const sharedKey = `sticker_size_chat_${id}_shared`;
-        const { data: stickerRows } = await supabase
+        const bUserKey = `bubble_scale_chat_${id}_user_${user.id}`;
+        const bSharedKey = `bubble_scale_chat_${id}_shared`;
+        const { data: scaleRows } = await supabase
           .from("app_settings")
           .select("key, value")
-          .in("key", [userKey, sharedKey]);
-        const userRow = stickerRows?.find((r: any) => r.key === userKey)?.value;
-        const sharedRow = stickerRows?.find((r: any) => r.key === sharedKey)?.value;
+          .in("key", [userKey, sharedKey, bUserKey, bSharedKey]);
+        const userRow = scaleRows?.find((r: any) => r.key === userKey)?.value;
+        const sharedRow = scaleRows?.find((r: any) => r.key === sharedKey)?.value;
         if (sharedRow?.size && (!userRow || (sharedRow.updatedAt || 0) >= (userRow.updatedAt || 0))) {
           mergedSettings.sticker_size = sharedRow.size;
         } else if (userRow?.size) {
@@ -2101,6 +2114,17 @@ export default function ChatScreen() {
         }
         if (userRow?.syncPartner !== undefined) {
           mergedSettings.sticker_size_sync_partner = !!userRow.syncPartner;
+        }
+
+        const bUserRow = scaleRows?.find((r: any) => r.key === bUserKey)?.value;
+        const bSharedRow = scaleRows?.find((r: any) => r.key === bSharedKey)?.value;
+        if (bSharedRow?.scale && (!bUserRow || (bSharedRow.updatedAt || 0) >= (bUserRow.updatedAt || 0))) {
+          mergedSettings.bubble_scale = Number(bSharedRow.scale);
+        } else if (bUserRow?.scale) {
+          mergedSettings.bubble_scale = Number(bUserRow.scale);
+        }
+        if (bUserRow?.syncPartner !== undefined) {
+          mergedSettings.bubble_scale_sync_partner = !!bUserRow.syncPartner;
         }
       } catch (e) {}
 
@@ -2721,6 +2745,15 @@ export default function ChatScreen() {
         if (!p || p.sender_id === user.id || !p.size) return;
         setChatSettings((prev: any) => {
           const next = { ...(prev || {}), sticker_size: p.size };
+          AsyncStorage.setItem(`chat_${id}_settings`, JSON.stringify(next)).catch(() => {});
+          return next;
+        });
+      })
+      .on("broadcast", { event: "bubble_scale_sync" }, (payload: any) => {
+        const p = payload?.payload;
+        if (!p || p.sender_id === user.id || typeof p.scale !== "number") return;
+        setChatSettings((prev: any) => {
+          const next = { ...(prev || {}), bubble_scale: p.scale };
           AsyncStorage.setItem(`chat_${id}_settings`, JSON.stringify(next)).catch(() => {});
           return next;
         });
@@ -6306,6 +6339,17 @@ export default function ChatScreen() {
                 },
               });
             }
+            if (newSettings.bubble_scale_sync_partner && typingChannelRef.current) {
+              typingChannelRef.current.send({
+                type: "broadcast",
+                event: "bubble_scale_sync",
+                payload: {
+                  scale: Number(newSettings.bubble_scale) || 1,
+                  sender_id: user.id,
+                  updatedAt: Date.now(),
+                },
+              });
+            }
           }} 
           onSendAlert={handleSendAlert} 
           myProfile={myProfile}
@@ -6799,6 +6843,7 @@ const createStyles = (isAmoled: boolean, theme: any, isDesktop: boolean = false)
       WebkitTouchCallout: "none",
       wordBreak: "break-word",
       overflowWrap: "anywhere",
+      transition: "background-color 0.65s ease, border-color 0.65s ease, color 0.45s ease",
     } as any) : {}),
   },
   messageBubbleLeft: { backgroundColor: surface },
@@ -7991,10 +8036,12 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
   const receivedColor = isAmoled ? "#000000" : (chatSettings?.bubble_color_received || "#2b2d31");
   const bubbleTextColor = (isAmoled && !gradientEnabled) ? "#ffffff" : undefined;
   const shape = chatSettings?.bubble_shape || "round";
-  
+  const bubbleScale = Math.max(0.85, Math.min(1.25, Number(chatSettings?.bubble_scale) || 1));
+
   let radius = 18;
   if (shape === "soft") radius = 10;
   if (shape === "sharp") radius = 4;
+  const scaledRadius = Math.round(radius * Math.min(1.15, bubbleScale));
 
   const isShimmer = item.custom_font?.includes(":shimmer") || item.custom_font === "shimmer";
   const rawFont = item.custom_font?.replace(":shimmer", "");
@@ -8025,7 +8072,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
 
   const isSinglePhoto = item.type === "image" && !(isAlbumLeader && albumGroup.length > 1);
   const showBubbleTail = !groupWithPrev && item.type !== "sticker" && !isSinglePhoto && !isSingleEmoji;
-  const effectiveRadius = radius;
+  const effectiveRadius = scaledRadius;
   const bubbleTailPath = item.isMe
     ? "M 0 0 L 5.4 0 C 7.6 0 8.2 2.0 6.7 3.5 C 4.2 6.0 1.8 8.6 0 12 Z"
     : "M 8 0 L 2.6 0 C 0.4 0 -0.2 2.0 1.3 3.5 C 3.8 6.0 6.2 8.6 8 12 Z";
@@ -8036,6 +8083,10 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
   const bubbleStyles: any[] = [
     styles.messageBubble,
     { borderRadius: effectiveRadius, alignSelf: item.isMe ? "flex-end" : "flex-start" },
+    bubbleScale !== 1 && {
+      paddingHorizontal: Math.round(11 * bubbleScale),
+      paddingVertical: Math.round(6 * bubbleScale),
+    },
     item.isMe
       ? { backgroundColor: (item.type === "sticker" || isSinglePhoto || isSingleEmoji) ? "transparent" : (gradientEnabled ? "transparent" : sentColor) }
       : { backgroundColor: (item.type === "sticker" || isSinglePhoto || isSingleEmoji) ? "transparent" : receivedColor },
@@ -8270,7 +8321,14 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
             typeof item.text === "string" ? item.text : (item.text ? JSON.stringify(item.text) : ""),
             {
               isShimmer,
-              baseStyle: [styles.messageText, item.isMe ? styles.messageTextRight : styles.messageTextLeft],
+              baseStyle: [
+                styles.messageText,
+                item.isMe ? styles.messageTextRight : styles.messageTextLeft,
+                bubbleScale !== 1 && {
+                  fontSize: Math.round(15 * bubbleScale * 10) / 10,
+                  lineHeight: Math.round(20 * bubbleScale * 10) / 10,
+                },
+              ],
               textColor: loveTextColor,
               isMe: item.isMe,
               fontFamily: activeFont,
@@ -8535,6 +8593,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
                   <Path
                     d={bubbleTailPath}
                     fill={tailFillColor}
+                    style={Platform.OS === "web" ? ({ transition: "fill 0.65s ease" } as any) : undefined}
                   />
                 </Svg>
               )}
@@ -8559,6 +8618,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
                   <Path
                     d={bubbleTailPath}
                     fill={tailFillColor}
+                    style={Platform.OS === "web" ? ({ transition: "fill 0.65s ease" } as any) : undefined}
                   />
                 </Svg>
               )}
@@ -8581,6 +8641,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
                   <Path
                     d={bubbleTailPath}
                     fill={tailFillColor}
+                    style={Platform.OS === "web" ? ({ transition: "fill 0.65s ease" } as any) : undefined}
                   />
                 </Svg>
               )}
@@ -8648,6 +8709,7 @@ const areMessageRowsEqual = (prev: any, next: any) => {
   if (prev.chatSettings?.bubble_color_received !== next.chatSettings?.bubble_color_received) return false;
   if (prev.chatSettings?.font_family !== next.chatSettings?.font_family) return false;
   if (prev.chatSettings?.sticker_size !== next.chatSettings?.sticker_size) return false;
+  if (prev.chatSettings?.bubble_scale !== next.chatSettings?.bubble_scale) return false;
 
   // Check neighbor message IDs to know if grouping / clump changed
   const prevNext = prev.messages[prev.index - 1]?.id;

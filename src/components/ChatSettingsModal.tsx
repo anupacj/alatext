@@ -321,6 +321,8 @@ export default function ChatSettingsModal({
   const [bubbleShape, setBubbleShape] = useState(currentSettings?.bubble_shape || "round");
   const [stickerSize, setStickerSize] = useState<StickerSizeOption>(currentSettings?.sticker_size || "small");
   const [syncStickerWithPartner, setSyncStickerWithPartner] = useState<boolean>(!!currentSettings?.sticker_size_sync_partner);
+  const [bubbleScale, setBubbleScale] = useState<number>(() => Number(currentSettings?.bubble_scale) || 1);
+  const [syncBubbleScaleWithPartner, setSyncBubbleScaleWithPartner] = useState<boolean>(!!currentSettings?.bubble_scale_sync_partner);
   const [gradientEnabled, setGradientEnabled] = useState(currentSettings?.bubble_gradient_enabled || false);
   const [gradientColor2, setGradientColor2] = useState(currentSettings?.bubble_gradient_color2 || "#a78bfa");
   const [wallpaperDoodle, setWallpaperDoodle] = useState(currentSettings?.wallpaper_doodle || "none");
@@ -520,6 +522,8 @@ export default function ChatSettingsModal({
         if (currentSettings.bubble_shape) setBubbleShape(currentSettings.bubble_shape);
         if (currentSettings.sticker_size) setStickerSize(currentSettings.sticker_size);
         if (currentSettings.sticker_size_sync_partner !== undefined) setSyncStickerWithPartner(!!currentSettings.sticker_size_sync_partner);
+        if (currentSettings.bubble_scale !== undefined) setBubbleScale(Number(currentSettings.bubble_scale) || 1);
+        if (currentSettings.bubble_scale_sync_partner !== undefined) setSyncBubbleScaleWithPartner(!!currentSettings.bubble_scale_sync_partner);
         if (currentSettings.bubble_gradient_enabled !== undefined) setGradientEnabled(currentSettings.bubble_gradient_enabled);
         if (currentSettings.bubble_gradient_color2) setGradientColor2(currentSettings.bubble_gradient_color2);
         if (currentSettings.wallpaper_doodle) setWallpaperDoodle(currentSettings.wallpaper_doodle);
@@ -1115,11 +1119,13 @@ export default function ChatSettingsModal({
           personal_color_override: personalColorOverride,
           sticker_size: stickerSize,
           sticker_size_sync_partner: syncStickerWithPartner,
+          bubble_scale: bubbleScale,
+          bubble_scale_sync_partner: syncBubbleScaleWithPartner,
         };
         await AsyncStorage.setItem(`chat_${chatId}_settings`, JSON.stringify(merged));
       } catch (e) {}
 
-      // Persist sticker size preference in Supabase app_settings (personal + optional shared partner sync)
+      // Persist sticker size & bubble scale preferences in Supabase app_settings
       try {
         const nowTs = Date.now();
         await supabase.from("app_settings").upsert({
@@ -1136,6 +1142,26 @@ export default function ChatSettingsModal({
             key: `sticker_size_chat_${chatId}_shared`,
             value: {
               size: stickerSize,
+              updatedBy: userId,
+              updatedAt: nowTs,
+            },
+            updated_at: new Date().toISOString(),
+          });
+        }
+        await supabase.from("app_settings").upsert({
+          key: `bubble_scale_chat_${chatId}_user_${userId}`,
+          value: {
+            scale: bubbleScale,
+            syncPartner: syncBubbleScaleWithPartner,
+            updatedAt: nowTs,
+          },
+          updated_at: new Date().toISOString(),
+        });
+        if (syncBubbleScaleWithPartner) {
+          await supabase.from("app_settings").upsert({
+            key: `bubble_scale_chat_${chatId}_shared`,
+            value: {
+              scale: bubbleScale,
               updatedBy: userId,
               updatedAt: nowTs,
             },
@@ -1180,6 +1206,8 @@ export default function ChatSettingsModal({
           wallpaper_deck: finalDeck,
           sticker_size: stickerSize,
           sticker_size_sync_partner: syncStickerWithPartner,
+          bubble_scale: bubbleScale,
+          bubble_scale_sync_partner: syncBubbleScaleWithPartner,
         });
       }
       onClose();
@@ -1575,6 +1603,99 @@ export default function ChatSettingsModal({
             onPress={() => setSyncStickerWithPartner(!syncStickerWithPartner)}
           >
             <View style={[styles.toggleThumb, syncStickerWithPartner && styles.toggleThumbOn]} />
+          </TouchableOpacity>
+        </View>
+
+        {/* CHAT BUBBLE SIZE SLIDER + TRUE-SIZED PREVIEW */}
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
+          <Text style={styles.sectionTitle}>Chat bubble size</Text>
+          <Text style={{ fontSize: 12, fontWeight: "700", color: theme.accent || "#5865F2" }}>
+            {Math.round(bubbleScale * 100)}%
+          </Text>
+        </View>
+        <View
+          style={{
+            backgroundColor: "rgba(255,255,255,0.04)",
+            borderWidth: 1,
+            borderColor: "rgba(255,255,255,0.08)",
+            borderRadius: 14,
+            padding: 12,
+            marginBottom: 10,
+            gap: 8,
+          }}
+        >
+          <View
+            style={{
+              alignSelf: "flex-start",
+              backgroundColor: bubbleColorReceived,
+              borderRadius: Math.round(shapeRadius * Math.min(1.15, bubbleScale)),
+              paddingHorizontal: Math.round(11 * bubbleScale),
+              paddingVertical: Math.round(6 * bubbleScale),
+              maxWidth: "85%",
+            }}
+          >
+            <Text
+              style={{
+                color: "#ffffff",
+                fontSize: Math.round(15 * bubbleScale * 10) / 10,
+                lineHeight: Math.round(20 * bubbleScale * 10) / 10,
+                fontFamily: fontFamily !== "system" ? fontFamily : undefined,
+              }}
+            >
+              Hey, true size preview
+            </Text>
+          </View>
+          <View
+            style={{
+              alignSelf: "flex-end",
+              backgroundColor: bubbleColorSent,
+              borderRadius: Math.round(shapeRadius * Math.min(1.15, bubbleScale)),
+              paddingHorizontal: Math.round(11 * bubbleScale),
+              paddingVertical: Math.round(6 * bubbleScale),
+              maxWidth: "85%",
+            }}
+          >
+            <Text
+              style={{
+                color: "#ffffff",
+                fontSize: Math.round(15 * bubbleScale * 10) / 10,
+                lineHeight: Math.round(20 * bubbleScale * 10) / 10,
+                fontFamily: fontFamily !== "system" ? fontFamily : undefined,
+              }}
+            >
+              Feels super roomy!
+            </Text>
+          </View>
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 8 }}>
+          <Text style={{ fontSize: 11, color: theme.textMuted, fontWeight: "600" }}>Small</Text>
+          <View style={{ flex: 1 }}>
+            <Slider
+              minimumValue={0.85}
+              maximumValue={1.25}
+              step={0.05}
+              value={bubbleScale}
+              onValueChange={(val: number) => setBubbleScale(Math.round(val * 20) / 20)}
+              minimumTrackTintColor={theme.accent || "#5865F2"}
+              maximumTrackTintColor="rgba(255,255,255,0.16)"
+              thumbTintColor="#ffffff"
+            />
+          </View>
+          <Text style={{ fontSize: 11, color: theme.textMuted, fontWeight: "600" }}>Large</Text>
+        </View>
+
+        <View style={[styles.toggleRow, { marginTop: 4, marginBottom: 18 }]}>
+          <View style={{ flex: 1, paddingRight: 12 }}>
+            <Text style={styles.toggleLabel}>Apply bubble size for partner</Text>
+            <Text style={styles.toggleSub}>
+              Forces the same chat bubble scale on their screen
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={[styles.toggle, syncBubbleScaleWithPartner && styles.toggleOn]}
+            onPress={() => setSyncBubbleScaleWithPartner(!syncBubbleScaleWithPartner)}
+          >
+            <View style={[styles.toggleThumb, syncBubbleScaleWithPartner && styles.toggleThumbOn]} />
           </TouchableOpacity>
         </View>
       </View>
