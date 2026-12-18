@@ -1527,75 +1527,53 @@ export default function ChatScreen() {
 
     if (isDesktop) return;
 
-    let settleTimer1: any = null;
-    let settleTimer2: any = null;
-
-    const handleViewport = () => {
-      resetScroll();
-      const docHeight = Math.round(document.documentElement.clientHeight || window.innerHeight);
-
-      if (window.visualViewport) {
-        const visualHeight = Math.ceil(window.visualViewport.height);
-        const offsetTop = Math.round(window.visualViewport.offsetTop || 0);
-        const visibleBottom = visualHeight + offsetTop;
-        const diff = docHeight - visibleBottom;
-        const isNarrowOrMobile = window.innerWidth < 768;
-        const layoutShrankForKeyboard = isNarrowOrMobile && window.screen && docHeight < window.screen.height * 0.78;
-        const keyboardActive = diff > 80 || Boolean(layoutShrankForKeyboard);
-
-        setIsKeyboardOpen(keyboardActive);
-        setVisualViewportHeight(null);
-        // Only lift input bar manually when the browser did NOT shrink docHeight (e.g. iOS Safari).
-        // On Android Chrome with interactive-widget=resizes-content, docHeight already stops at the keyboard.
-        setViewportBottom(diff > 80 ? diff : 0);
-
-        if (keyboardActive) {
+    const vk = (navigator as any).virtualKeyboard;
+    if (vk) {
+      vk.overlaysContent = true;
+      const updateKb = () => {
+        resetScroll();
+        const kb = Math.round(vk.boundingRect?.height || 0);
+        setViewportBottom(kb);
+        setIsKeyboardOpen(kb > 0);
+        if (kb > 0) {
           setTimeout(() => {
             flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
-          }, 100);
-        } else {
-          resetScroll();
+          }, 80);
         }
-      } else {
-        setIsKeyboardOpen(false);
-        setVisualViewportHeight(null);
-        setViewportBottom(0);
-        resetScroll();
-      }
-    };
-
-    const scheduleSettleCheck = () => {
-      handleViewport();
-      if (settleTimer1) clearTimeout(settleTimer1);
-      if (settleTimer2) clearTimeout(settleTimer2);
-      settleTimer1 = setTimeout(handleViewport, 120);
-      settleTimer2 = setTimeout(handleViewport, 320);
-    };
-
-    handleViewport();
-
-    if (window.visualViewport) {
-      window.visualViewport.addEventListener("resize", scheduleSettleCheck);
-      window.visualViewport.addEventListener("scroll", handleViewport);
+      };
+      updateKb();
+      vk.addEventListener("geometrychange", updateKb);
+      return () => {
+        vk.removeEventListener("geometrychange", updateKb);
+        try {
+          vk.overlaysContent = false;
+        } catch {}
+      };
     }
-    window.addEventListener("resize", scheduleSettleCheck);
-    window.addEventListener("scroll", handleViewport);
-    document.addEventListener("focusin", scheduleSettleCheck);
-    document.addEventListener("fullscreenchange", scheduleSettleCheck);
-    document.addEventListener("webkitfullscreenchange", scheduleSettleCheck);
 
-    return () => {
-      if (settleTimer1) clearTimeout(settleTimer1);
-      if (settleTimer2) clearTimeout(settleTimer2);
-      if (window.visualViewport) {
-        window.visualViewport.removeEventListener("resize", scheduleSettleCheck);
-        window.visualViewport.removeEventListener("scroll", handleViewport);
+    // Fallback for non-Chromium browsers (e.g. iOS Safari)
+    const handleFallbackViewport = () => {
+      resetScroll();
+      if (!window.visualViewport) return;
+      const docHeight = Math.round(document.documentElement.clientHeight || window.innerHeight);
+      const visibleBottom = Math.ceil(window.visualViewport.height) + Math.round(window.visualViewport.offsetTop || 0);
+      const diff = Math.max(0, docHeight - visibleBottom);
+      const kbOpen = diff > 80;
+      setIsKeyboardOpen(kbOpen);
+      setViewportBottom(kbOpen ? diff : 0);
+      if (kbOpen) {
+        setTimeout(() => {
+          flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
+        }, 100);
       }
-      window.removeEventListener("resize", scheduleSettleCheck);
-      window.removeEventListener("scroll", handleViewport);
-      document.removeEventListener("focusin", scheduleSettleCheck);
-      document.removeEventListener("fullscreenchange", scheduleSettleCheck);
-      document.removeEventListener("webkitfullscreenchange", scheduleSettleCheck);
+    };
+
+    handleFallbackViewport();
+    window.visualViewport?.addEventListener("resize", handleFallbackViewport);
+    window.visualViewport?.addEventListener("scroll", handleFallbackViewport);
+    return () => {
+      window.visualViewport?.removeEventListener("resize", handleFallbackViewport);
+      window.visualViewport?.removeEventListener("scroll", handleFallbackViewport);
     };
   }, [isDesktop]);
 
@@ -5399,7 +5377,7 @@ export default function ChatScreen() {
             contentContainerStyle={[
               styles.listContainer,
               !isDesktop && {
-                paddingTop: (Platform.OS === "web" ? (isKeyboardOpen ? 66 : 82) : 98) + (notchConfig.topOffset || 0) + (notchConfig.mode === "floating_breathe" ? 16 : 0) + (Platform.OS !== "web" ? viewportBottom : 0),
+                paddingTop: (Platform.OS === "web" ? (isKeyboardOpen ? 66 : 82) : 98) + (notchConfig.topOffset || 0) + (notchConfig.mode === "floating_breathe" ? 16 : 0) + viewportBottom,
               },
               isGlassKeyboardOpen && !isDesktop && {
                 paddingTop: (Platform.OS === "web" ? (isDesktop ? 74 : 82) : 98) + 290,
@@ -7700,8 +7678,12 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
   const lastPressRef = useRef<number>(0);
   const handlePress = () => {
     const now = Date.now();
-    if (now - lastPressRef.current < 300) {
-      setIsHovered(prev => !prev);
+    if (now - lastPressRef.current < 320) {
+      if (isDesktop) {
+        setReplyingTo(item);
+      } else {
+        setIsHovered(prev => !prev);
+      }
     }
     lastPressRef.current = now;
   };
@@ -8503,6 +8485,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
           onTouchMove={handleTouchMove}
           {...({
             onContextMenu: handleBubbleContextMenu,
+            onDoubleClick: isDesktop ? () => setReplyingTo(item) : undefined,
             "data-msg-id": item.id,
             "data-msgid": item.id,
           } as any)}

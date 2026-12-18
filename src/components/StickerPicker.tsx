@@ -579,8 +579,8 @@ export default function StickerPicker({
             { backgroundColor: bg, borderColor: borderCol },
             isWeb && {
               width: "100%",
-              maxWidth: 440,
-              height: isDesktop ? Math.min(windowHeight * 0.65, 480) : Math.min(windowHeight * 0.62, 450),
+              maxWidth: 540,
+              height: isDesktop ? Math.min(windowHeight * 0.78, 620) : Math.min(windowHeight * 0.74, 560),
               borderRadius: 20,
               borderWidth: 1,
               shadowColor: "#000",
@@ -717,12 +717,12 @@ export default function StickerPicker({
             ) : (
               <View style={{ flex: 1 }}>
                 <FlatList
-                  key={isWeb ? "web-stickers-5" : "mobile-stickers-4"}
+                  key={isWeb ? "web-stickers-4" : "mobile-stickers-3"}
                   data={stickers}
                   keyExtractor={(s) => s.id}
-                  numColumns={isWeb ? 5 : 4}
-                  contentContainerStyle={{ padding: 12, gap: 10 }}
-                  columnWrapperStyle={{ gap: 10 }}
+                  numColumns={isWeb ? 4 : 3}
+                  contentContainerStyle={{ padding: 14, gap: 12 }}
+                  columnWrapperStyle={{ gap: 12 }}
                   ListHeaderComponent={
                     favoriteStickers.length > 0 && selectedPackId !== "favorites" ? (
                       <View style={{ marginBottom: 12 }}>
@@ -741,7 +741,7 @@ export default function StickerPicker({
                               key={`pinned-fav-${idx}`}
                               style={[
                                 styles.stickerWrapper,
-                                { width: 62, height: 62, minHeight: 62, maxHeight: 62, padding: 4 },
+                                { width: 76, height: 76, minHeight: 76, maxHeight: 76, padding: 4 },
                                 isWeb && ({ cursor: "pointer" } as any),
                               ]}
                               onPress={() => {
@@ -754,11 +754,11 @@ export default function StickerPicker({
                               {...(isWeb ? ({ onContextMenu: (e: any) => { e.preventDefault(); setPreviewStickerUrl(favUrl); } } as any) : {})}
                             >
                               {favUrl.includes(".json") && isWeb ? (
-                                <LottieSticker url={favUrl} size={54} />
+                                <LottieSticker url={favUrl} size={66} />
                               ) : favUrl.includes(".webm") && isWeb ? (
                                 <video src={favUrl} autoPlay loop muted playsInline style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", borderRadius: 4 }} />
                               ) : (
-                                <Image source={{ uri: getThumbnailUrl(favUrl, 120, 120, 80) }} style={styles.stickerImg} resizeMode="contain" />
+                                <Image source={{ uri: getThumbnailUrl(favUrl, 160, 160, 85) }} style={styles.stickerImg} resizeMode="contain" />
                               )}
                             </TouchableOpacity>
                           ))}
@@ -785,7 +785,7 @@ export default function StickerPicker({
                       <TouchableOpacity
                         style={[
                           styles.stickerWrapper,
-                          isWeb && { maxWidth: "18.2%", minHeight: 64, maxHeight: 80 },
+                          isWeb && { maxWidth: "23%", minHeight: 88, maxHeight: 112 },
                           isWeb && ({ cursor: "pointer" } as any),
                         ]}
                         onPress={() => {
@@ -799,7 +799,7 @@ export default function StickerPicker({
                         activeOpacity={0.7}
                       >
                         {isLottie && isWeb ? (
-                          <LottieSticker url={item.file_url} size={64} />
+                          <LottieSticker url={item.file_url} size={82} />
                         ) : isVideo && isWeb ? (
                           <video
                             src={item.file_url}
@@ -818,7 +818,7 @@ export default function StickerPicker({
                           />
                         ) : (
                           <Image
-                            source={{ uri: getThumbnailUrl(item.file_url, 160, 160, 80) }}
+                            source={{ uri: getThumbnailUrl(item.file_url, 220, 220, 85) }}
                             style={styles.stickerImg}
                             resizeMode="contain"
                           />
@@ -1158,7 +1158,7 @@ const styles = StyleSheet.create({
   },
   container: {
     width: "100%",
-    height: SCREEN_HEIGHT * 0.52,
+    height: SCREEN_HEIGHT * 0.68,
     backgroundColor: "#2b2d31",
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,

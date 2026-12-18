@@ -1787,7 +1787,7 @@ export default function ChatInfoScreen() {
                 </View>
               </View>
 
-              <View style={[styles.statDivider, { backgroundColor: borderCol }]} />
+              <View style={[styles.statDivider, { backgroundColor: isAmoled ? "#242428" : (theme.isDark !== false ? "rgba(255,255,255,0.08)" : "#e2e8f0") }]} />
 
               {/* Stat 2: Media Shared */}
               <View style={styles.statCol}>
@@ -1799,7 +1799,7 @@ export default function ChatInfoScreen() {
                 </View>
               </View>
 
-              <View style={[styles.statDivider, { backgroundColor: borderCol }]} />
+              <View style={[styles.statDivider, { backgroundColor: isAmoled ? "#242428" : (theme.isDark !== false ? "rgba(255,255,255,0.08)" : "#e2e8f0") }]} />
 
               {/* Stat 3: Distance */}
               <View style={styles.statCol}>

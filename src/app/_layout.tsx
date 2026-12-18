@@ -223,7 +223,7 @@ export default function Layout() {
       setMeta("apple-mobile-web-app-status-bar-style", "black-translucent");
       setMeta("apple-mobile-web-app-title", "AlaText");
       setMeta("theme-color", "#1e1f22");
-      setMeta("viewport", "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content");
+      setMeta("viewport", "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=overlays-content");
 
       // 4. Register PWA Service Worker with auto-update check
       if ('serviceWorker' in navigator) {
