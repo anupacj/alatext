@@ -4401,9 +4401,6 @@ export default function ChatScreen() {
         style={[
           styles.container,
           { backgroundColor: "transparent" },
-          !isDesktop && Platform.OS === "web" && viewportBottom > 0
-            ? { paddingBottom: viewportBottom }
-            : null,
         ]}
       >
         {(isIslandExpanded || callState.status !== "idle") && (
@@ -5416,8 +5413,13 @@ export default function ChatScreen() {
           />
         )}
 
-        {Platform.OS === "ios" ? (
-        <KeyboardAvoidingView enabled={Platform.OS === "ios"} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={0}>
+        <KeyboardAvoidingView
+          enabled={Platform.OS === "ios"}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          keyboardVerticalOffset={0}
+          style={Platform.OS === "web" ? StyleSheet.absoluteFill : undefined}
+          pointerEvents="box-none"
+        >
           <View style={[
             styles.inputArea,
             {
