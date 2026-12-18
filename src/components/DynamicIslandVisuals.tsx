@@ -367,6 +367,7 @@ export function DynamicIslandLowBatteryView({
         : `${alert.level}% battery remaining`;
 
   const clampedPct = Math.max(4, Math.min(100, Math.round(alert.level)));
+  const statusLabel = isCritical ? "CRITICAL" : "LOW POWER";
 
   return (
     <TouchableOpacity
@@ -374,41 +375,54 @@ export function DynamicIslandLowBatteryView({
       activeOpacity={0.85}
       onPress={onDismiss}
     >
-      {/* Left: iOS-style circular tinted warning badge */}
-      <Animated.View
-        style={[
-          visualStyles.lowBatBadge,
-          { backgroundColor: badgeBg, borderColor: badgeBorder, transform: [{ scale: pulseAnim }] },
-        ]}
-      >
-        <BatteryGlyph level={alert.level} size={20} strokeWidth={2.1} />
-      </Animated.View>
+      {/* Top Row: Left & Right Wings flanking the front camera punch-hole */}
+      <View style={visualStyles.lowBatTopRow}>
+        <View style={visualStyles.lowBatTopLeft}>
+          <View style={[visualStyles.lowBatStatusDot, { backgroundColor: accent }]} />
+          <Text style={[visualStyles.lowBatStatusLabel, { color: accent }]} numberOfLines={1}>
+            {statusLabel}
+          </Text>
+        </View>
 
-      {/* Center: Alert Title & Subtitle */}
-      <View style={visualStyles.lowBatTextCol}>
-        <Text style={visualStyles.lowBatTitle} numberOfLines={1}>
-          {titleText}
-        </Text>
-        <Text style={[visualStyles.lowBatSubtitle, { color: isCritical ? "#fca5a5" : "#fcd34d" }]} numberOfLines={1}>
-          {subtitleText}
-        </Text>
+        {/* Center dead-zone spacer for front camera cutout */}
+        <View style={{ width: 54 }} />
+
+        <View style={visualStyles.lowBatTopRight}>
+          <Text style={[visualStyles.lowBatPctText, { color: accent }]}>
+            {alert.level}%
+          </Text>
+          <View style={visualStyles.lowBatShellRow}>
+            <View style={[visualStyles.lowBatShell, { borderColor: badgeBorder }]}>
+              <View
+                style={[
+                  visualStyles.lowBatFill,
+                  { width: `${clampedPct}%`, backgroundColor: accent },
+                ]}
+              />
+            </View>
+            <View style={[visualStyles.lowBatNub, { backgroundColor: badgeBorder }]} />
+          </View>
+        </View>
       </View>
 
-      {/* Right: Crisp percentage + miniature iOS horizontal battery gauge */}
-      <View style={visualStyles.lowBatRightCol}>
-        <Text style={[visualStyles.lowBatPctText, { color: accent }]}>
-          {alert.level}%
-        </Text>
-        <View style={visualStyles.lowBatShellRow}>
-          <View style={[visualStyles.lowBatShell, { borderColor: badgeBorder }]}>
-            <View
-              style={[
-                visualStyles.lowBatFill,
-                { width: `${clampedPct}%`, backgroundColor: accent },
-              ]}
-            />
-          </View>
-          <View style={[visualStyles.lowBatNub, { backgroundColor: badgeBorder }]} />
+      {/* Bottom Row: Full-width Alert Details cleanly below the camera cutout */}
+      <View style={visualStyles.lowBatBottomRow}>
+        <Animated.View
+          style={[
+            visualStyles.lowBatBadge,
+            { backgroundColor: badgeBg, borderColor: badgeBorder, transform: [{ scale: pulseAnim }] },
+          ]}
+        >
+          <BatteryGlyph level={alert.level} size={18} strokeWidth={2.1} />
+        </Animated.View>
+
+        <View style={visualStyles.lowBatTextCol}>
+          <Text style={visualStyles.lowBatTitle} numberOfLines={1}>
+            {titleText}
+          </Text>
+          <Text style={[visualStyles.lowBatSubtitle, { color: isCritical ? "#fca5a5" : "#fcd34d" }]} numberOfLines={1}>
+            {subtitleText}
+          </Text>
         </View>
       </View>
     </TouchableOpacity>
@@ -1697,16 +1711,52 @@ const visualStyles = StyleSheet.create({
     flex: 1,
     width: "100%",
     height: "100%",
+    flexDirection: "column",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 12,
+    gap: 6,
+  },
+  lowBatTopRow: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    gap: 11,
+    justifyContent: "space-between",
+    minHeight: 24,
+  },
+  lowBatTopLeft: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    overflow: "hidden",
+  },
+  lowBatStatusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  lowBatStatusLabel: {
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.7,
+  },
+  lowBatTopRight: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 6,
+  },
+  lowBatBottomRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
   },
   lowBatBadge: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     borderWidth: 1,
     justifyContent: "center",
     alignItems: "center",
@@ -1718,23 +1768,17 @@ const visualStyles = StyleSheet.create({
   },
   lowBatTitle: {
     color: "#ffffff",
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: "700",
     letterSpacing: -0.2,
   },
   lowBatSubtitle: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: "600",
     letterSpacing: -0.1,
   },
-  lowBatRightCol: {
-    alignItems: "flex-end",
-    justifyContent: "center",
-    gap: 4,
-    paddingRight: 2,
-  },
   lowBatPctText: {
-    fontSize: 15,
+    fontSize: 13.5,
     fontWeight: "800",
     fontVariant: ["tabular-nums"],
     letterSpacing: -0.3,
@@ -1745,10 +1789,10 @@ const visualStyles = StyleSheet.create({
     gap: 1.5,
   },
   lowBatShell: {
-    width: 34,
-    height: 12,
-    borderRadius: 4,
-    borderWidth: 1.25,
+    width: 28,
+    height: 11,
+    borderRadius: 3.5,
+    borderWidth: 1.2,
     padding: 1.5,
     justifyContent: "center",
     backgroundColor: "rgba(255,255,255,0.06)",
@@ -1756,11 +1800,11 @@ const visualStyles = StyleSheet.create({
   },
   lowBatFill: {
     height: "100%",
-    borderRadius: 2,
+    borderRadius: 1.5,
   },
   lowBatNub: {
     width: 2,
-    height: 5,
+    height: 4.5,
     borderTopRightRadius: 1.5,
     borderBottomRightRadius: 1.5,
   },

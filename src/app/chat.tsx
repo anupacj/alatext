@@ -645,7 +645,7 @@ export default function ChatScreen() {
     : callState.status !== "idle"
       ? 178
       : isBatteryAlertActive
-        ? 76
+        ? 104
         : 142;
   const dynamicBorderRadius = isBatteryAlertActive
     ? 34
@@ -4256,7 +4256,7 @@ export default function ChatScreen() {
                 flexDirection: "row",
                 alignItems: isDynamicIslandActive ? "flex-start" : "center",
                 flex: 1,
-                gap: (isDynamicIslandActive && (isIslandExpanded || callState.status !== "idle")) ? 0 : 8,
+                gap: (isDynamicIslandActive && (isIslandExpanded || callState.status !== "idle" || isBatteryAlertActive)) ? 0 : 8,
                 opacity: searchHeaderAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
               }}
             >
@@ -4333,7 +4333,7 @@ export default function ChatScreen() {
                     overflow: isHeartPreparing ? "visible" : "hidden",
                     ...((isIslandExpanded || callState.status !== "idle" || thinkingIslandPhase === "reveal" || isBatteryAlertActive) ? { paddingLeft: 0, paddingRight: 0 } : {}),
                     ...(isBatteryAlertActive && (!isDynamicIslandActive || !notchConfig.dynamicAnimationsEnabled)
-                      ? { height: 74, borderRadius: 34, paddingLeft: 0, paddingRight: 0 }
+                      ? { height: 102, borderRadius: 34, paddingLeft: 0, paddingRight: 0 }
                       : {}),
                     ...(Platform.OS === "web" ? {
                       backdropFilter: "none",
