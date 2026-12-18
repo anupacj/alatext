@@ -664,10 +664,10 @@ export default function ChatScreen() {
     : callState.status !== "idle"
       ? 178
       : isBatteryAlertActive
-        ? 104
+        ? Math.max(baseH + 8, 54)
         : 142;
   const dynamicBorderRadius = isBatteryAlertActive
-    ? 34
+    ? 27
     : notchConfig.islandBorderRadius || 32;
 
   const centerIslandAnimatedStyle = isDynamicIslandActive
@@ -4354,7 +4354,7 @@ export default function ChatScreen() {
                     overflow: isHeartPreparing ? "visible" : "hidden",
                     ...((isIslandExpanded || callState.status !== "idle" || thinkingIslandPhase === "reveal" || isBatteryAlertActive) ? { paddingLeft: 0, paddingRight: 0 } : {}),
                     ...(isBatteryAlertActive && (!isDynamicIslandActive || !notchConfig.dynamicAnimationsEnabled)
-                      ? { height: 102, borderRadius: 34, paddingLeft: 0, paddingRight: 0 }
+                      ? { height: 54, borderRadius: 27, paddingLeft: 0, paddingRight: 0 }
                       : {}),
                     ...(Platform.OS === "web" ? {
                       backdropFilter: "none",

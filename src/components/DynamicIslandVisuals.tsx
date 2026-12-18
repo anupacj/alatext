@@ -329,7 +329,6 @@ export function DynamicIslandLowBatteryView({
 }) {
   const isCritical = alert.severity === "critical" || alert.level <= 10;
   const accent = isCritical ? "#ef4444" : "#f59e0b";
-  const badgeBg = isCritical ? "rgba(239, 68, 68, 0.18)" : "rgba(245, 158, 11, 0.18)";
   const badgeBorder = isCritical ? "rgba(239, 68, 68, 0.42)" : "rgba(245, 158, 11, 0.38)";
   const pulseAnim = useRef(new Animated.Value(1)).current;
 
@@ -351,23 +350,13 @@ export function DynamicIslandLowBatteryView({
   const titleText =
     alert.who === "partner"
       ? isCritical
-        ? `${alert.name} · Critical Battery`
-        : `${alert.name} · Low Battery`
+        ? `${String(alert.name || "Partner").trim().split(/\s+/)[0]} · Critical`
+        : `${String(alert.name || "Partner").trim().split(/\s+/)[0]} · Low`
       : isCritical
-        ? "Critically Low Battery"
+        ? "Critical Battery"
         : "Low Battery";
 
-  const subtitleText =
-    alert.who === "partner"
-      ? alert.level <= 5
-        ? `Phone may turn off soon (${alert.level}%)`
-        : `${alert.level}% remaining on their device`
-      : alert.level <= 5
-        ? `Plug in charger now · ${alert.level}% left`
-        : `${alert.level}% battery remaining`;
-
-  const clampedPct = Math.max(4, Math.min(100, Math.round(alert.level)));
-  const statusLabel = isCritical ? "CRITICAL" : "LOW POWER";
+  const clampedPct = Math.max(8, Math.min(100, Math.round(alert.level)));
 
   return (
     <TouchableOpacity
@@ -375,56 +364,38 @@ export function DynamicIslandLowBatteryView({
       activeOpacity={0.85}
       onPress={onDismiss}
     >
-      {/* Top Row: Left & Right Wings flanking the front camera punch-hole */}
-      <View style={visualStyles.lowBatTopRow}>
-        <View style={visualStyles.lowBatTopLeft}>
-          <View style={[visualStyles.lowBatStatusDot, { backgroundColor: accent }]} />
-          <Text style={[visualStyles.lowBatStatusLabel, { color: accent }]} numberOfLines={1}>
-            {statusLabel}
-          </Text>
-        </View>
+      {/* Left wing: Apple-style crisp single-line label cleanly clear of camera cutout */}
+      <View style={visualStyles.lowBatLeft}>
+        <Text style={visualStyles.lowBatTitle} numberOfLines={1} ellipsizeMode="tail">
+          {titleText}
+        </Text>
+      </View>
 
-        {/* Center dead-zone spacer for front camera cutout */}
-        <View style={{ width: 54 }} />
+      {/* Center dead-zone spacer aligned to front camera punch-hole */}
+      <View style={{ width: 50 }} />
 
-        <View style={visualStyles.lowBatTopRight}>
-          <Text style={[visualStyles.lowBatPctText, { color: accent }]}>
-            {alert.level}%
-          </Text>
-          <View style={visualStyles.lowBatShellRow}>
-            <View style={[visualStyles.lowBatShell, { borderColor: badgeBorder }]}>
-              <View
-                style={[
-                  visualStyles.lowBatFill,
-                  { width: `${clampedPct}%`, backgroundColor: accent },
-                ]}
-              />
-            </View>
-            <View style={[visualStyles.lowBatNub, { backgroundColor: badgeBorder }]} />
+      {/* Right wing: Percentage + Apple-style horizontal battery gauge */}
+      <Animated.View
+        style={[
+          visualStyles.lowBatRight,
+          isCritical ? { transform: [{ scale: pulseAnim }] } : null,
+        ]}
+      >
+        <Text style={[visualStyles.lowBatPctText, { color: accent }]}>
+          {alert.level}%
+        </Text>
+        <View style={visualStyles.lowBatShellRow}>
+          <View style={[visualStyles.lowBatShell, { borderColor: badgeBorder }]}>
+            <View
+              style={[
+                visualStyles.lowBatFill,
+                { width: `${clampedPct}%`, backgroundColor: accent },
+              ]}
+            />
           </View>
+          <View style={[visualStyles.lowBatNub, { backgroundColor: badgeBorder }]} />
         </View>
-      </View>
-
-      {/* Bottom Row: Full-width Alert Details cleanly below the camera cutout */}
-      <View style={visualStyles.lowBatBottomRow}>
-        <Animated.View
-          style={[
-            visualStyles.lowBatBadge,
-            { backgroundColor: badgeBg, borderColor: badgeBorder, transform: [{ scale: pulseAnim }] },
-          ]}
-        >
-          <BatteryGlyph level={alert.level} size={18} strokeWidth={2.1} />
-        </Animated.View>
-
-        <View style={visualStyles.lowBatTextCol}>
-          <Text style={visualStyles.lowBatTitle} numberOfLines={1}>
-            {titleText}
-          </Text>
-          <Text style={[visualStyles.lowBatSubtitle, { color: isCritical ? "#fca5a5" : "#fcd34d" }]} numberOfLines={1}>
-            {subtitleText}
-          </Text>
-        </View>
-      </View>
+      </Animated.View>
     </TouchableOpacity>
   );
 }
@@ -1709,75 +1680,33 @@ const visualStyles = StyleSheet.create({
     flex: 1,
     width: "100%",
     height: "100%",
-    flexDirection: "column",
-    justifyContent: "space-between",
-    paddingHorizontal: 14,
-    paddingTop: 10,
-    paddingBottom: 12,
-    gap: 6,
-  },
-  lowBatTopRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    minHeight: 24,
+    paddingHorizontal: 18,
   },
-  lowBatTopLeft: {
+  lowBatLeft: {
     flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
+    justifyContent: "center",
+    alignItems: "flex-start",
     overflow: "hidden",
   },
-  lowBatStatusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  lowBatStatusLabel: {
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 0.7,
-  },
-  lowBatTopRight: {
+  lowBatRight: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "flex-end",
-    gap: 6,
-  },
-  lowBatBottomRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  lowBatBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    borderWidth: 1,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  lowBatTextCol: {
-    flex: 1,
-    justifyContent: "center",
-    gap: 2,
+    gap: 7,
   },
   lowBatTitle: {
     color: "#ffffff",
-    fontSize: 14,
-    fontWeight: "700",
+    fontSize: 13.5,
+    fontWeight: "600",
     letterSpacing: -0.2,
   },
-  lowBatSubtitle: {
-    fontSize: 11.5,
-    fontWeight: "600",
-    letterSpacing: -0.1,
-  },
   lowBatPctText: {
-    fontSize: 13.5,
-    fontWeight: "800",
+    fontSize: 14,
+    fontWeight: "700",
     fontVariant: ["tabular-nums"],
     letterSpacing: -0.3,
   },
@@ -1787,10 +1716,10 @@ const visualStyles = StyleSheet.create({
     gap: 1.5,
   },
   lowBatShell: {
-    width: 28,
-    height: 11,
-    borderRadius: 3.5,
-    borderWidth: 1.2,
+    width: 30,
+    height: 13,
+    borderRadius: 4,
+    borderWidth: 1.25,
     padding: 1.5,
     justifyContent: "center",
     backgroundColor: "rgba(255,255,255,0.06)",
@@ -1798,11 +1727,11 @@ const visualStyles = StyleSheet.create({
   },
   lowBatFill: {
     height: "100%",
-    borderRadius: 1.5,
+    borderRadius: 2,
   },
   lowBatNub: {
     width: 2,
-    height: 4.5,
+    height: 5,
     borderTopRightRadius: 1.5,
     borderBottomRightRadius: 1.5,
   },
