@@ -3236,7 +3236,7 @@ export default function ChatScreen() {
         type: "text",
         created_at: new Date().toISOString(),
         created_at_ts: Date.now(),
-        time: new Date().toLocaleTimeString(),
+        time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         avatar: user.user_metadata?.avatar_url || "https://ui-avatars.com/api/?name=U",
         isMe: true,
         status: "sending",
@@ -3625,7 +3625,7 @@ export default function ChatScreen() {
       type: "image",
       created_at: new Date().toISOString(),
       created_at_ts: Date.now(),
-      time: new Date().toLocaleTimeString(),
+      time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       avatar: user.user_metadata?.avatar_url || "https://ui-avatars.com/api/?name=U",
       isMe: true,
       status: "sending",
@@ -3647,7 +3647,7 @@ export default function ChatScreen() {
         type: "text",
         created_at: new Date().toISOString(),
         created_at_ts: Date.now() + 1,
-        time: new Date().toLocaleTimeString(),
+        time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         avatar: user.user_metadata?.avatar_url || "https://ui-avatars.com/api/?name=U",
         isMe: true,
         status: "sending",
@@ -7802,6 +7802,10 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
   const groupWithPrev = !!(prevMsg && prevMsg.sender_id === item.sender_id && prevMsg.type !== "system" && Math.abs(item.created_at_ts - prevMsg.created_at_ts) < 60000);
   const groupWithNext = !!(nextMsg && nextMsg.sender_id === item.sender_id && nextMsg.type !== "system" && Math.abs(item.created_at_ts - nextMsg.created_at_ts) < 60000);
   const showMeta = !groupWithNext;
+  const displayTime =
+    typeof item.time === "string"
+      ? item.time.replace(/^(\d{1,2}:\d{2}):\d{2}(\s*[APMapm.]{2,4})?$/i, "$1$2")
+      : item.time;
 
   // Cosmetic overrides
   const gradientEnabled = chatSettings?.bubble_gradient_enabled || false;
@@ -8050,7 +8054,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
               flexDirection: "row",
               flexWrap: "wrap",
               alignItems: "flex-end",
-              justifyContent: "flex-end",
+              justifyContent: "flex-start",
             },
             item.reply_to_id && { paddingHorizontal: 6 },
           ]}
@@ -8070,7 +8074,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", marginLeft: "auto", paddingLeft: 2, marginBottom: -1 }}>
             <Text style={[styles.timeText, { color: inlineTimeColor, lineHeight: 14 }]}>
-              {item.time}
+              {displayTime}
               {item.status === "sending" && <Text> <SendingDots /></Text>}
               {item.status === "failed" && <Text style={{ color: "#fca5a5" }}> (failed)</Text>}
             </Text>
@@ -8370,7 +8374,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
           {item.type !== "text" && !!item.type && item.isMe && showMeta && (
             <View style={styles.msgMeta}>
               <Text style={styles.timeText}>
-                {item.time} 
+                {displayTime}
                 {item.status === "sending" && <Text> <SendingDots /></Text>}
                 {item.status === "failed" && <Text style={{ color: '#f43f5e' }}> (failed)</Text>}
               </Text>
@@ -8379,7 +8383,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
               )}
             </View>
           )}
-          {item.type !== "text" && !!item.type && !item.isMe && showMeta && <Text style={[styles.timeText, { alignSelf: "flex-start", marginTop: 4 }]}>{item.time}</Text>}
+          {item.type !== "text" && !!item.type && !item.isMe && showMeta && <Text style={[styles.timeText, { alignSelf: "flex-start", marginTop: 4 }]}>{displayTime}</Text>}
           
           {isHovered && (
             <MessageHoverActions
