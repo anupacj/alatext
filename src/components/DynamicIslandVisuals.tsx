@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useMemo, useState } from "react";
 import { View, Text, StyleSheet, Animated, Easing, Platform, TouchableOpacity, Image, PanResponder, NativeModules } from "react-native";
-import { User, Heart, ChevronLeft, MoreVertical, Volume2, Phone, Video, PhoneOff, Mic, MicOff, VideoOff, ChevronUp, Sparkles, Info, Compass, MapPin, RotateCcw, Navigation, Lock, ArrowUpRight, Battery, Smile } from "lucide-react-native";
+import { User, Heart, ChevronLeft, MoreVertical, Volume2, Phone, Video, PhoneOff, Mic, MicOff, VideoOff, ChevronUp, Sparkles, Info, Compass, MapPin, RotateCcw, Navigation, Lock, ArrowUpRight, Battery, BatteryCharging, BatteryLow, BatteryWarning, Smile } from "lucide-react-native";
 import { BlurView } from "expo-blur";
 import { NotchConfig, DynamicIslandAudioEvent } from "../utils/notchConfig";
 import { formatCoupleDistance, formatDataAge } from "../utils/coupleRadar";
@@ -280,6 +280,141 @@ function getPartnerStatusText({
   return "Offline";
 }
 
+export interface BatteryStatusInfo {
+  level: number;
+  charging?: boolean;
+}
+
+export interface BatteryIslandAlert {
+  who: "self" | "partner";
+  name: string;
+  level: number;
+  severity: "low" | "critical";
+}
+
+function getBatteryColor(level: number, charging?: boolean): string {
+  if (charging) return "#34d399";
+  if (level <= 10) return "#ef4444";
+  if (level <= 20) return "#f59e0b";
+  return "#34d399";
+}
+
+function BatteryGlyph({
+  level,
+  charging,
+  size = 11,
+  strokeWidth = 1.75,
+}: {
+  level: number;
+  charging?: boolean;
+  size?: number;
+  strokeWidth?: number;
+}) {
+  const color = getBatteryColor(level, charging);
+  if (charging) return <BatteryCharging size={size} strokeWidth={strokeWidth} color={color} />;
+  if (level <= 10) return <BatteryWarning size={size} strokeWidth={strokeWidth} color={color} />;
+  if (level <= 20) return <BatteryLow size={size} strokeWidth={strokeWidth} color={color} />;
+  return <Battery size={size} strokeWidth={strokeWidth} color={color} />;
+}
+
+/**
+ * iOS Dynamic Island Low / Critically Low Battery expansion card.
+ */
+export function DynamicIslandLowBatteryView({
+  alert,
+  onDismiss,
+}: {
+  alert: BatteryIslandAlert;
+  onDismiss?: () => void;
+}) {
+  const isCritical = alert.severity === "critical" || alert.level <= 10;
+  const accent = isCritical ? "#ef4444" : "#f59e0b";
+  const badgeBg = isCritical ? "rgba(239, 68, 68, 0.18)" : "rgba(245, 158, 11, 0.18)";
+  const badgeBorder = isCritical ? "rgba(239, 68, 68, 0.42)" : "rgba(245, 158, 11, 0.38)";
+  const pulseAnim = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (!isCritical) {
+      pulseAnim.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, { toValue: 1.1, duration: 550, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+        Animated.timing(pulseAnim, { toValue: 1, duration: 550, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [isCritical, pulseAnim]);
+
+  const titleText =
+    alert.who === "partner"
+      ? isCritical
+        ? `${alert.name} · Critical Battery`
+        : `${alert.name} · Low Battery`
+      : isCritical
+        ? "Critically Low Battery"
+        : "Low Battery";
+
+  const subtitleText =
+    alert.who === "partner"
+      ? alert.level <= 5
+        ? `Phone may turn off soon (${alert.level}%)`
+        : `${alert.level}% remaining on their device`
+      : alert.level <= 5
+        ? `Plug in charger now · ${alert.level}% left`
+        : `${alert.level}% battery remaining`;
+
+  const clampedPct = Math.max(4, Math.min(100, Math.round(alert.level)));
+
+  return (
+    <TouchableOpacity
+      style={visualStyles.lowBatContainer}
+      activeOpacity={0.85}
+      onPress={onDismiss}
+    >
+      {/* Left: iOS-style circular tinted warning badge */}
+      <Animated.View
+        style={[
+          visualStyles.lowBatBadge,
+          { backgroundColor: badgeBg, borderColor: badgeBorder, transform: [{ scale: pulseAnim }] },
+        ]}
+      >
+        <BatteryGlyph level={alert.level} size={20} strokeWidth={2.1} />
+      </Animated.View>
+
+      {/* Center: Alert Title & Subtitle */}
+      <View style={visualStyles.lowBatTextCol}>
+        <Text style={visualStyles.lowBatTitle} numberOfLines={1}>
+          {titleText}
+        </Text>
+        <Text style={[visualStyles.lowBatSubtitle, { color: isCritical ? "#fca5a5" : "#fcd34d" }]} numberOfLines={1}>
+          {subtitleText}
+        </Text>
+      </View>
+
+      {/* Right: Crisp percentage + miniature iOS horizontal battery gauge */}
+      <View style={visualStyles.lowBatRightCol}>
+        <Text style={[visualStyles.lowBatPctText, { color: accent }]}>
+          {alert.level}%
+        </Text>
+        <View style={visualStyles.lowBatShellRow}>
+          <View style={[visualStyles.lowBatShell, { borderColor: badgeBorder }]}>
+            <View
+              style={[
+                visualStyles.lowBatFill,
+                { width: `${clampedPct}%`, backgroundColor: accent },
+              ]}
+            />
+          </View>
+          <View style={[visualStyles.lowBatNub, { backgroundColor: badgeBorder }]} />
+        </View>
+      </View>
+    </TouchableOpacity>
+  );
+}
+
 // --- EXPANDED DYNAMIC ISLAND CARD VIEW (MINIMAL APPLE CAPSULE) ---
 export function DynamicIslandExpandedView({
   targetUser,
@@ -317,6 +452,8 @@ export function DynamicIslandExpandedView({
   onOpenChatInfo,
   onCollapse,
   blurTarget,
+  selfBattery = null,
+  partnerBattery = null,
 }: {
   targetUser?: any;
   isTargetOnline?: boolean;
@@ -353,6 +490,8 @@ export function DynamicIslandExpandedView({
   onOpenChatInfo: () => void;
   onCollapse: () => void;
   blurTarget?: any;
+  selfBattery?: BatteryStatusInfo | null;
+  partnerBattery?: BatteryStatusInfo | null;
 }) {
   const contactName =
     targetUser?.nickname || targetUser?.display_name || targetUser?.username || "Partner";
@@ -369,7 +508,7 @@ export function DynamicIslandExpandedView({
     const d = new Date();
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   });
-  const [batteryPct, setBatteryPct] = useState<number | null>(null);
+  const [localBattery, setLocalBattery] = useState<BatteryStatusInfo | null>(null);
 
   useEffect(() => {
     const updateTime = () => {
@@ -378,29 +517,39 @@ export function DynamicIslandExpandedView({
     };
     const interval = setInterval(updateTime, 10000);
 
+    // Only poll locally as a fallback when parent does not supply battery props
+    const shouldPollLocal = selfBattery === null && partnerBattery === null;
     const fetchBattery = async () => {
+      if (!shouldPollLocal) return;
       try {
         if (NativeModules.AlaBattery?.getBatteryLevel) {
           const level = await NativeModules.AlaBattery.getBatteryLevel();
           if (typeof level === 'number' && level >= 0) {
-            setBatteryPct(level);
+            setLocalBattery({ level });
             return;
           }
         }
         if (typeof navigator !== 'undefined' && 'getBattery' in navigator) {
           const b = await (navigator as any).getBattery();
-          setBatteryPct(Math.round(b.level * 100));
+          setLocalBattery({ level: Math.round(b.level * 100), charging: Boolean(b.charging) });
         }
       } catch {}
     };
-    fetchBattery();
-    const batteryInterval = setInterval(fetchBattery, 30000);
+    if (shouldPollLocal) fetchBattery();
+    const batteryInterval = shouldPollLocal ? setInterval(fetchBattery, 30000) : null;
 
     return () => {
       clearInterval(interval);
-      clearInterval(batteryInterval);
+      if (batteryInterval) clearInterval(batteryInterval);
     };
-  }, []);
+  }, [selfBattery === null && partnerBattery === null]);
+
+  const effectiveBattery = partnerBattery ?? selfBattery ?? localBattery;
+  const isShowingPartnerBattery = partnerBattery !== null;
+  const partnerFirstLabel = useMemo(() => {
+    const trimmed = String(contactName || "").trim();
+    return trimmed ? trimmed.split(/\s+/)[0] : "Partner";
+  }, [contactName]);
 
   const panResponder = useRef(
     PanResponder.create({
@@ -530,16 +679,31 @@ export function DynamicIslandExpandedView({
           ) : null}
         </View>
 
-        {/* Top-Right Cluster: Clean Device Time & Battery % near Collapse Chevron */}
+        {/* Top-Right Cluster: Clean Device Time & Partner (or Self fallback) Battery % */}
         <View style={visualStyles.headerStatusCluster}>
           <View style={visualStyles.statusMetaPill}>
             <Text style={visualStyles.statusTimeText}>{deviceTime}</Text>
-            {batteryPct !== null && (
+            {effectiveBattery !== null && (
               <>
                 <View style={visualStyles.statusDotSep} />
-                <Battery size={11} strokeWidth={1.75} color={batteryPct <= 20 ? "#fb7185" : "#34d399"} />
-                <Text style={[visualStyles.statusBatteryText, { color: batteryPct <= 20 ? "#fb7185" : "#34d399" }]}>
-                  {batteryPct}%
+                {isShowingPartnerBattery && (
+                  <Text style={visualStyles.statusPartnerTag} numberOfLines={1}>
+                    {partnerFirstLabel}
+                  </Text>
+                )}
+                <BatteryGlyph
+                  level={effectiveBattery.level}
+                  charging={effectiveBattery.charging}
+                  size={11}
+                  strokeWidth={1.75}
+                />
+                <Text
+                  style={[
+                    visualStyles.statusBatteryText,
+                    { color: getBatteryColor(effectiveBattery.level, effectiveBattery.charging) },
+                  ]}
+                >
+                  {effectiveBattery.level}%
                 </Text>
               </>
             )}
@@ -1521,5 +1685,83 @@ const visualStyles = StyleSheet.create({
     color: "#ffffff",
     fontSize: 11,
     fontFamily: "Josefin Sans",
+  },
+  statusPartnerTag: {
+    color: "rgba(255, 255, 255, 0.56)",
+    fontSize: 9.5,
+    fontWeight: "600",
+    maxWidth: 44,
+    letterSpacing: -0.1,
+  },
+  lowBatContainer: {
+    flex: 1,
+    width: "100%",
+    height: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 11,
+  },
+  lowBatBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  lowBatTextCol: {
+    flex: 1,
+    justifyContent: "center",
+    gap: 2,
+  },
+  lowBatTitle: {
+    color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "700",
+    letterSpacing: -0.2,
+  },
+  lowBatSubtitle: {
+    fontSize: 11,
+    fontWeight: "600",
+    letterSpacing: -0.1,
+  },
+  lowBatRightCol: {
+    alignItems: "flex-end",
+    justifyContent: "center",
+    gap: 4,
+    paddingRight: 2,
+  },
+  lowBatPctText: {
+    fontSize: 15,
+    fontWeight: "800",
+    fontVariant: ["tabular-nums"],
+    letterSpacing: -0.3,
+  },
+  lowBatShellRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 1.5,
+  },
+  lowBatShell: {
+    width: 34,
+    height: 12,
+    borderRadius: 4,
+    borderWidth: 1.25,
+    padding: 1.5,
+    justifyContent: "center",
+    backgroundColor: "rgba(255,255,255,0.06)",
+    overflow: "hidden",
+  },
+  lowBatFill: {
+    height: "100%",
+    borderRadius: 2,
+  },
+  lowBatNub: {
+    width: 2,
+    height: 5,
+    borderTopRightRadius: 1.5,
+    borderBottomRightRadius: 1.5,
   },
 });

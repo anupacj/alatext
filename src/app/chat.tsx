@@ -3,7 +3,7 @@ import {
   StyleSheet, Text, View, FlatList, TextInput, TouchableOpacity,
   Image, SafeAreaView, KeyboardAvoidingView, Platform, Pressable,
   LayoutAnimation, UIManager, Modal, ActivityIndicator, PanResponder, Vibration,
-  Animated as RNAnimated, Easing, Dimensions, useWindowDimensions, Keyboard, AppState,
+  Animated as RNAnimated, Easing, Dimensions, useWindowDimensions, Keyboard, AppState, NativeModules,
 } from "react-native";
 import Animated, { useSharedValue, useAnimatedStyle, useAnimatedProps, withSpring, withDelay, withTiming, withSequence, LinearTransition, interpolate } from "react-native-reanimated";
 import Svg, { Circle, Path, Defs, ClipPath, Image as SvgImage } from "react-native-svg";
@@ -98,6 +98,9 @@ import {
   DynamicTypingDots,
   DynamicCameraGuide,
   DynamicIslandExpandedView,
+  DynamicIslandLowBatteryView,
+  BatteryStatusInfo,
+  BatteryIslandAlert,
 } from "../components/DynamicIslandVisuals";
 import {
   RadarLocation,
@@ -379,6 +382,139 @@ export default function ChatScreen() {
   const islandAnim = useRef(new RNAnimated.Value(0)).current;
   const [isIslandExpanded, setIsIslandExpanded] = useState(false);
   const [callState, setCallState] = useState<WebRTCCallState>(() => getCallState());
+  const [myBattery, setMyBattery] = useState<BatteryStatusInfo | null>(null);
+  const [partnerBattery, setPartnerBattery] = useState<BatteryStatusInfo | null>(null);
+  const [batteryIslandAlert, setBatteryIslandAlert] = useState<BatteryIslandAlert | null>(null);
+  const myBatteryRef = useRef<BatteryStatusInfo | null>(null);
+  const targetUserRef = useRef<any>(null);
+  const batteryAlertTimeoutRef = useRef<any>(null);
+  const selfAlertedThresholdRef = useRef<number>(100);
+  const partnerAlertedThresholdRef = useRef<number>(100);
+  const lastBroadcastBatteryRef = useRef<{ level: number; charging: boolean } | null>(null);
+
+  useEffect(() => {
+    targetUserRef.current = targetUser;
+  }, [targetUser]);
+
+  useEffect(() => {
+    setPartnerBattery(null);
+    setBatteryIslandAlert(null);
+    partnerAlertedThresholdRef.current = 100;
+    lastBroadcastBatteryRef.current = null;
+  }, [id]);
+
+  const evaluateBatteryThresholds = useCallback(
+    (who: "self" | "partner", label: string, level: number, charging?: boolean) => {
+      const alertedRef = who === "self" ? selfAlertedThresholdRef : partnerAlertedThresholdRef;
+      if (charging) {
+        if (level > 23) alertedRef.current = 100;
+        return;
+      }
+      if (level > alertedRef.current + 3) {
+        alertedRef.current = level > 23 ? 100 : level > 13 ? 20 : level > 8 ? 10 : alertedRef.current;
+      }
+      const crossed = [5, 10, 20].find((t) => level <= t);
+      if (crossed !== undefined && crossed < alertedRef.current) {
+        alertedRef.current = crossed;
+        const severity: "low" | "critical" = crossed <= 10 ? "critical" : "low";
+        if (batteryAlertTimeoutRef.current) {
+          clearTimeout(batteryAlertTimeoutRef.current);
+        }
+        setBatteryIslandAlert({
+          who,
+          name: label,
+          level: Math.round(level),
+          severity,
+        });
+        batteryAlertTimeoutRef.current = setTimeout(() => {
+          setBatteryIslandAlert(null);
+        }, severity === "critical" ? 5200 : 4200);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    let active = true;
+    let batteryManager: any = null;
+
+    const handleSelfBattery = (levelRaw: number, charging: boolean) => {
+      if (!active || typeof levelRaw !== "number" || levelRaw < 0 || levelRaw > 100) return;
+      const level = Math.round(levelRaw);
+      const info: BatteryStatusInfo = { level, charging };
+      myBatteryRef.current = info;
+      setMyBattery((prev) =>
+        prev && prev.level === level && Boolean(prev.charging) === charging ? prev : info
+      );
+      evaluateBatteryThresholds("self", "You", level, charging);
+
+      const prevSent = lastBroadcastBatteryRef.current;
+      if (!isGroup && user?.id && typingChannelRef.current) {
+        if (!prevSent || prevSent.level !== level || prevSent.charging !== charging) {
+          lastBroadcastBatteryRef.current = { level, charging };
+          typingChannelRef.current.send({
+            type: "broadcast",
+            event: "battery_sync",
+            payload: { user_id: user.id, level, charging },
+          });
+        }
+      }
+    };
+
+    const pollNativeOrWeb = async () => {
+      try {
+        if (NativeModules.AlaBattery?.getBatteryLevel) {
+          const lvl = await NativeModules.AlaBattery.getBatteryLevel();
+          let isChg = false;
+          if (NativeModules.AlaBattery?.isCharging) {
+            try {
+              isChg = Boolean(await NativeModules.AlaBattery.isCharging());
+            } catch {}
+          }
+          if (typeof lvl === "number" && lvl >= 0) {
+            handleSelfBattery(lvl, isChg);
+            return;
+          }
+        }
+        if (typeof navigator !== "undefined" && "getBattery" in navigator) {
+          const b = await (navigator as any).getBattery();
+          batteryManager = b;
+          handleSelfBattery(Math.round(b.level * 100), Boolean(b.charging));
+        }
+      } catch {}
+    };
+
+    const onBatteryEvent = () => {
+      if (!batteryManager) return;
+      handleSelfBattery(Math.round(batteryManager.level * 100), Boolean(batteryManager.charging));
+    };
+
+    if (typeof navigator !== "undefined" && "getBattery" in navigator) {
+      (navigator as any)
+        .getBattery()
+        .then((b: any) => {
+          if (!active || !b) return;
+          batteryManager = b;
+          handleSelfBattery(Math.round(b.level * 100), Boolean(b.charging));
+          b.addEventListener?.("levelchange", onBatteryEvent);
+          b.addEventListener?.("chargingchange", onBatteryEvent);
+        })
+        .catch(() => {});
+    } else {
+      pollNativeOrWeb();
+    }
+
+    const pollTimer = setInterval(pollNativeOrWeb, 30000);
+    return () => {
+      active = false;
+      clearInterval(pollTimer);
+      if (batteryAlertTimeoutRef.current) {
+        clearTimeout(batteryAlertTimeoutRef.current);
+      }
+      batteryManager?.removeEventListener?.("levelchange", onBatteryEvent);
+      batteryManager?.removeEventListener?.("chargingchange", onBatteryEvent);
+    };
+  }, [isGroup, user?.id, evaluateBatteryThresholds]);
 
   useEffect(() => {
     const unsubCall = subscribeCallState((st) => {
@@ -409,6 +545,8 @@ export default function ChatScreen() {
       target = 2; // Full expansion for active calling/ringing
     } else if (isIslandExpanded || thinkingIslandPhase === "reveal") {
       target = 2; // Full expansion for interactive card or Thinking of You reveal
+    } else if (batteryIslandAlert) {
+      target = 2; // iOS-style Low / Critical Battery Dynamic Island expansion
     } else if (thinkingIslandPhase === "collapse") {
       target = 0; // Brief return to normal pill before re-expanding
     } else if (isHeartGlowing || thinkingIslandPhase === "thinking_expanded") {
@@ -425,7 +563,7 @@ export default function ChatScreen() {
       tension: 85,
       useNativeDriver: false,
     }).start();
-  }, [isDynamicIslandActive, notchConfig.dynamicAnimationsEnabled, callState.status, isIslandExpanded, thinkingIslandPhase, audioState.isPlaying, isTyping, isHeartGlowing]);
+  }, [isDynamicIslandActive, notchConfig.dynamicAnimationsEnabled, callState.status, isIslandExpanded, thinkingIslandPhase, batteryIslandAlert, audioState.isPlaying, isTyping, isHeartGlowing]);
 
   // 6-Hour Ephemeral Mood States
   const [partnerMood, setPartnerMood] = useState<CoupleMood | null>(null);
@@ -497,8 +635,21 @@ export default function ChatScreen() {
 
   const baseH = effectivePillHeight;
   const isVideoConnected = callState.status === "connected" && callState.callType === "video";
-  const expandedH = isVideoConnected ? 255 : (callState.status !== "idle" ? 178 : 142);
-  const dynamicBorderRadius = notchConfig.islandBorderRadius || 32;
+  const isBatteryAlertActive =
+    Boolean(batteryIslandAlert) &&
+    callState.status === "idle" &&
+    !isIslandExpanded &&
+    thinkingIslandPhase !== "reveal";
+  const expandedH = isVideoConnected
+    ? 255
+    : callState.status !== "idle"
+      ? 178
+      : isBatteryAlertActive
+        ? 76
+        : 142;
+  const dynamicBorderRadius = isBatteryAlertActive
+    ? 34
+    : notchConfig.islandBorderRadius || 32;
 
   const centerIslandAnimatedStyle = isDynamicIslandActive
     ? {
@@ -2336,6 +2487,36 @@ export default function ChatScreen() {
           });
         }
       })
+      .on("broadcast", { event: "battery_sync" }, (payload: any) => {
+        const p = payload?.payload;
+        if (isGroup || !p || p.user_id === user.id || typeof p.level !== "number") return;
+        const level = Math.max(0, Math.min(100, Math.round(p.level)));
+        const charging = Boolean(p.charging);
+        setPartnerBattery((prev) =>
+          prev && prev.level === level && Boolean(prev.charging) === charging
+            ? prev
+            : { level, charging }
+        );
+        const curTarget = targetUserRef.current;
+        const partnerLabel =
+          curTarget?.nickname || curTarget?.display_name || curTarget?.username || "Partner";
+        evaluateBatteryThresholds("partner", partnerLabel, level, charging);
+      })
+      .on("broadcast", { event: "request_battery" }, (payload: any) => {
+        const p = payload?.payload;
+        if (isGroup || !p || p.sender_id === user.id) return;
+        if (myBatteryRef.current) {
+          typingChannelRef.current?.send({
+            type: "broadcast",
+            event: "battery_sync",
+            payload: {
+              user_id: user.id,
+              level: myBatteryRef.current.level,
+              charging: Boolean(myBatteryRef.current.charging),
+            },
+          });
+        }
+      })
       .on("broadcast", { event: "radar_request" }, () => {
         if (radarMyLoc) {
           typingChannelRef.current?.send({
@@ -2466,6 +2647,28 @@ export default function ChatScreen() {
             event: "mood_ping",
             payload: { sender_id: user.id },
           });
+          if (!isGroup) {
+            tChannel.send({
+              type: "broadcast",
+              event: "request_battery",
+              payload: { sender_id: user.id },
+            });
+            if (myBatteryRef.current) {
+              lastBroadcastBatteryRef.current = {
+                level: myBatteryRef.current.level,
+                charging: Boolean(myBatteryRef.current.charging),
+              };
+              tChannel.send({
+                type: "broadcast",
+                event: "battery_sync",
+                payload: {
+                  user_id: user.id,
+                  level: myBatteryRef.current.level,
+                  charging: Boolean(myBatteryRef.current.charging),
+                },
+              });
+            }
+          }
         }
       });
     typingChannelRef.current = tChannel;
@@ -4116,21 +4319,32 @@ export default function ChatScreen() {
                   styles.headerPill,
                   styles.headerProfilePill,
                   headerGlassStyle,
-                  (isDynamicIslandActive || isHeartGlowing || isHeartPreparing || thinkingIslandPhase === "reveal") && {
+                  (isDynamicIslandActive || isHeartGlowing || isHeartPreparing || thinkingIslandPhase === "reveal" || isBatteryAlertActive) && {
                     backgroundColor: "#000000",
                     position: "relative",
                     zIndex: 10000,
-                    borderColor: (isHeartGlowing || thinkingIslandPhase === "reveal")
-                      ? "rgba(244, 63, 94, 0.38)"
-                      : "rgba(255, 255, 255, 0.14)",
+                    borderColor: isBatteryAlertActive
+                      ? batteryIslandAlert?.severity === "critical"
+                        ? "rgba(239, 68, 68, 0.58)"
+                        : "rgba(245, 158, 11, 0.5)"
+                      : (isHeartGlowing || thinkingIslandPhase === "reveal")
+                        ? "rgba(244, 63, 94, 0.38)"
+                        : "rgba(255, 255, 255, 0.14)",
                     overflow: isHeartPreparing ? "visible" : "hidden",
-                    ...((isIslandExpanded || callState.status !== "idle" || thinkingIslandPhase === "reveal") ? { paddingLeft: 0, paddingRight: 0 } : {}),
+                    ...((isIslandExpanded || callState.status !== "idle" || thinkingIslandPhase === "reveal" || isBatteryAlertActive) ? { paddingLeft: 0, paddingRight: 0 } : {}),
+                    ...(isBatteryAlertActive && (!isDynamicIslandActive || !notchConfig.dynamicAnimationsEnabled)
+                      ? { height: 74, borderRadius: 34, paddingLeft: 0, paddingRight: 0 }
+                      : {}),
                     ...(Platform.OS === "web" ? {
                       backdropFilter: "none",
                       WebkitBackdropFilter: "none",
-                      boxShadow: isHeartGlowing
-                        ? "0 4px 25px rgba(244, 63, 94, 0.35), 0 0 12px rgba(244, 63, 94, 0.2)"
-                        : "0 4px 20px rgba(0, 0, 0, 0.45)",
+                      boxShadow: isBatteryAlertActive
+                        ? batteryIslandAlert?.severity === "critical"
+                          ? "0 6px 28px rgba(239, 68, 68, 0.35), 0 0 14px rgba(239, 68, 68, 0.22)"
+                          : "0 6px 26px rgba(245, 158, 11, 0.28), 0 0 12px rgba(245, 158, 11, 0.18)"
+                        : isHeartGlowing
+                          ? "0 4px 25px rgba(244, 63, 94, 0.35), 0 0 12px rgba(244, 63, 94, 0.2)"
+                          : "0 4px 20px rgba(0, 0, 0, 0.45)",
                     } : {}),
                   },
                   centerIslandAnimatedStyle,
@@ -4355,6 +4569,11 @@ export default function ChatScreen() {
                       </>
                     )}
                   </TouchableOpacity>
+                ) : (callState.status === "idle" && batteryIslandAlert && !isIslandExpanded) ? (
+                  <DynamicIslandLowBatteryView
+                    alert={batteryIslandAlert}
+                    onDismiss={() => setBatteryIslandAlert(null)}
+                  />
                 ) : (callState.status !== "idle" || isIslandExpanded) ? (
                   <DynamicIslandExpandedView
                     targetUser={targetUser}
@@ -4414,6 +4633,8 @@ export default function ChatScreen() {
                     onOpenChatInfo={handleOpenProfileFromIsland}
                     onCollapse={() => setIsIslandExpanded(false)}
                     blurTarget={chatBlurTargetRef}
+                    selfBattery={myBattery}
+                    partnerBattery={!isGroup ? partnerBattery : null}
                   />
                 ) : (
                   <TouchableOpacity 
