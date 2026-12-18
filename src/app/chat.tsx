@@ -1530,28 +1530,34 @@ export default function ChatScreen() {
     const vk = (navigator as any).virtualKeyboard;
     if (vk) {
       vk.overlaysContent = true;
-      const updateKb = () => {
+      const update = () => {
         resetScroll();
-        const kb = Math.round(vk.boundingRect?.height || 0);
-        setViewportBottom(kb);
-        setIsKeyboardOpen(kb > 0);
-        if (kb > 0) {
-          setTimeout(() => {
-            flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
-          }, 80);
+        const r = vk.boundingRect;
+        if (!r || r.height === 0) {
+          setViewportBottom(0);
+          setIsKeyboardOpen(false);
+          return;
         }
+        const nextLift = Math.max(0, Math.round(window.innerHeight - r.y));
+        setViewportBottom(nextLift);
+        setIsKeyboardOpen(true);
+        setTimeout(() => {
+          flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
+        }, 80);
       };
-      updateKb();
-      vk.addEventListener("geometrychange", updateKb);
+      update();
+      vk.addEventListener("geometrychange", update);
+      window.addEventListener("resize", update);
       return () => {
-        vk.removeEventListener("geometrychange", updateKb);
+        vk.removeEventListener("geometrychange", update);
+        window.removeEventListener("resize", update);
         try {
           vk.overlaysContent = false;
         } catch {}
       };
     }
 
-    // Fallback for non-Chromium browsers (e.g. iOS Safari)
+    // Fallback for non-Chromium browsers without VirtualKeyboard API
     const handleFallbackViewport = () => {
       resetScroll();
       if (!window.visualViewport) return;
@@ -2718,6 +2724,11 @@ export default function ChatScreen() {
           setChatAvatars(prev => ({ ...prev, [userId]: avatarUrl || null }));
         }
       })
+      .on("broadcast", { event: "read_receipt" }, (payload: any) => {
+        const p = payload?.payload;
+        if (!p || p.reader_id === user.id || !p.last_read_at) return;
+        setTargetUser((prev: any) => prev ? { ...prev, last_read_at: p.last_read_at } : prev);
+      })
       .on("broadcast", { event: "sticker_size_sync" }, (payload: any) => {
         const p = payload?.payload;
         if (!p || p.sender_id === user.id || !p.size) return;
@@ -2892,7 +2903,15 @@ export default function ChatScreen() {
 
   useEffect(() => {
     if (messages.length === 0 || !id || !user) return;
-    supabase.from("chat_participants").update({ last_read_at: new Date().toISOString() }).eq("chat_id", id).eq("user_id", user.id).then();
+    const readIso = new Date().toISOString();
+    supabase.from("chat_participants").update({ last_read_at: readIso }).eq("chat_id", id).eq("user_id", user.id).then();
+    if (typingChannelRef.current) {
+      typingChannelRef.current.send({
+        type: "broadcast",
+        event: "read_receipt",
+        payload: { reader_id: user.id, last_read_at: readIso },
+      });
+    }
   }, [id, user?.id, messages.length]);
 
 
@@ -5397,7 +5416,8 @@ export default function ChatScreen() {
           />
         )}
 
-        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={0}>
+        {Platform.OS === "ios" ? (
+        <KeyboardAvoidingView enabled={Platform.OS === "ios"} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={0}>
           <View style={[
             styles.inputArea,
             {
@@ -5944,6 +5964,7 @@ export default function ChatScreen() {
                 onToggleItalic={toggleItalic}
               />
             )}
+          </View>
           </View>
         </KeyboardAvoidingView>
       </View>
@@ -8072,7 +8093,8 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
     item.isMe
       ? { backgroundColor: (item.type === "sticker" || isSinglePhoto || isSingleEmoji) ? "transparent" : (gradientEnabled ? "transparent" : sentColor) }
       : { backgroundColor: (item.type === "sticker" || isSinglePhoto || isSingleEmoji) ? "transparent" : receivedColor },
-    (item.type === "text" || !item.type) && item.reply_to_id && { paddingTop: 5, paddingHorizontal: 5, paddingBottom: 6 },
+    (item.type === "text" || !item.type) && (item.reply_to_id || isDocFallback || (typeof item.text === "string" && /https?:\/\/[^\s]+/i.test(item.text))) && !isSingleEmoji && { paddingTop: 5, paddingHorizontal: 5, paddingBottom: 6 },
+    (item.type === "document" || item.type === "file") && { paddingTop: 5, paddingHorizontal: 5, paddingBottom: 6 },
     isSinglePhoto && { paddingHorizontal: 0, paddingVertical: 0 },
     item.type === "video" && { paddingHorizontal: 2, paddingVertical: 2 },
     item.type === "sticker" && { paddingHorizontal: 0, paddingVertical: 0 },
@@ -8187,9 +8209,12 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
     }
     if (item.type === "document" || item.type === "file" || isDocFallback) {
       const rawUrl = typeof item.text === "string" ? item.text : "";
-      const fileName = rawUrl.split("/").pop()?.split("?")[0] || "Document";
-      const isPdf = fileName.toLowerCase().endsWith(".pdf") || rawUrl.toLowerCase().includes(".pdf");
-      const cleanFileName = decodeURIComponent(fileName);
+      const rawFileName = rawUrl.split("/").pop()?.split("?")[0] || "Document";
+      const isPdf = rawFileName.toLowerCase().endsWith(".pdf") || rawUrl.toLowerCase().includes(".pdf");
+      const decodedName = decodeURIComponent(rawFileName);
+      // Strip uploaded storage prefix like "3535774b-...-1797568000-Weekly Study Schedule.pdf"
+      const cleanFileName = decodedName.replace(/^[0-9a-f-]{8,}-\d{10,}-/i, "");
+      const docTimeColor = item.isMe ? "rgba(255, 255, 255, 0.72)" : (theme.id === "light" ? "rgba(0,0,0,0.48)" : "rgba(255,255,255,0.55)");
 
       const handlePressDoc = () => {
         if (Platform.OS === "web") {
@@ -8203,37 +8228,45 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
       };
 
       return (
-        <TouchableOpacity
-          onPress={handlePressDoc}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            padding: 10,
-            borderRadius: 14,
-            backgroundColor: isAmoled ? "rgba(255,255,255,0.08)" : (item.isMe ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.14)"),
-            gap: 10,
-            minWidth: 190,
-            maxWidth: 290,
-          }}
-          activeOpacity={0.8}
-        >
-          <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: isPdf ? "#ef4444" : "#0d5c66", justifyContent: "center", alignItems: "center" }}>
-            <FileText size={22} color="#ffffff" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: "#ffffff", fontSize: 13, fontWeight: "700", fontFamily: "Josefin Sans" }} numberOfLines={1}>
-              {cleanFileName}
-            </Text>
-            <Text style={{ color: "rgba(255,255,255,0.72)", fontSize: 11, fontFamily: "Josefin Sans", marginTop: 2 }}>
-              {isPdf ? "PDF Document • Tap to preview" : "Document • Tap to download"}
-            </Text>
-          </View>
-          {isPdf && (
-            <View style={{ padding: 4 }}>
-              <ExternalLink size={15} color="rgba(255,255,255,0.7)" />
+        <View style={{ minWidth: 215, maxWidth: 295 }}>
+          <TouchableOpacity
+            onPress={handlePressDoc}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              padding: 10,
+              borderRadius: Math.max(10, effectiveRadius - 5),
+              backgroundColor: isAmoled ? "rgba(255,255,255,0.08)" : (item.isMe ? "rgba(0,0,0,0.18)" : "rgba(0,0,0,0.2)"),
+              gap: 10,
+            }}
+            activeOpacity={0.8}
+          >
+            <View style={{ width: 36, height: 40, borderRadius: 8, backgroundColor: isPdf ? "#ef4444" : "#3b82f6", justifyContent: "center", alignItems: "center" }}>
+              <FileText size={19} color="#ffffff" />
             </View>
-          )}
-        </TouchableOpacity>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: "#ffffff", fontSize: 13.5, fontWeight: "700", lineHeight: 18 }} numberOfLines={2}>
+                {cleanFileName}
+              </Text>
+              <Text style={{ color: "rgba(255,255,255,0.68)", fontSize: 11, marginTop: 2 }}>
+                {isPdf ? "PDF • Tap to preview" : "Document • Tap to open"}
+              </Text>
+            </View>
+            <View style={{ padding: 2 }}>
+              <Download size={16} color="rgba(255,255,255,0.65)" />
+            </View>
+          </TouchableOpacity>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", paddingHorizontal: 6, paddingTop: 4 }}>
+            <Text style={[styles.timeText, { color: docTimeColor, lineHeight: 14 }]}>
+              {displayTime}
+              {item.status === "sending" && <Text> <SendingDots /></Text>}
+              {item.status === "failed" && <Text style={{ color: "#fca5a5" }}> (failed)</Text>}
+            </Text>
+            {item.isMe && item.status !== "sending" && item.status !== "failed" && (
+              <SnappyCheckmark isRead={isRead} isAmoled={isAmoled} theme={theme} styles={styles} />
+            )}
+          </View>
+        </View>
       );
     }
     if (isSingleEmoji) {
@@ -8293,10 +8326,18 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
             )}
           </TouchableOpacity>
         )}
+        {urlMatch && (
+          <LinkPreviewCard
+            url={urlMatch[0]}
+            isMe={item.isMe}
+            isAmoled={isAmoled}
+            borderRadius={Math.max(10, effectiveRadius - 5)}
+          />
+        )}
         <View
           style={[
             { position: "relative" },
-            item.reply_to_id && { paddingHorizontal: 6 },
+            (item.reply_to_id || urlMatch) && { paddingHorizontal: 6 },
           ]}
         >
           {renderFormattedContent(
@@ -8343,7 +8384,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
             pointerEvents="none"
             style={{
               position: "absolute",
-              right: item.reply_to_id ? 6 : 0,
+              right: (item.reply_to_id || urlMatch) ? 6 : 0,
               bottom: 1,
               flexDirection: "row",
               alignItems: "center",
@@ -8359,14 +8400,6 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
             )}
           </View>
         </View>
-        {urlMatch && (
-          <LinkPreviewCard
-            url={urlMatch[0]}
-            isMe={item.isMe}
-            isAmoled={isAmoled}
-            hasReplyQuote={Boolean(item.reply_to_id)}
-          />
-        )}
       </View>
     );
   };
@@ -8632,7 +8665,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
             </View>
           )}
 
-          {(item.type !== "text" || isSingleEmoji || isDocFallback) && !!item.type && item.isMe && showMeta && (
+          {((item.type !== "text" && item.type !== "document" && item.type !== "file") || isSingleEmoji) && !!item.type && item.isMe && showMeta && (
             <View style={styles.msgMeta}>
               <Text style={styles.timeText}>
                 {displayTime}
@@ -8644,7 +8677,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
               )}
             </View>
           )}
-          {(item.type !== "text" || isSingleEmoji || isDocFallback) && !!item.type && !item.isMe && showMeta && <Text style={[styles.timeText, { alignSelf: "flex-start", marginTop: 4 }]}>{displayTime}</Text>}
+          {((item.type !== "text" && item.type !== "document" && item.type !== "file") || isSingleEmoji) && !!item.type && !item.isMe && showMeta && <Text style={[styles.timeText, { alignSelf: "flex-start", marginTop: 4 }]}>{displayTime}</Text>}
           
           {isHovered && (
             <MessageHoverActions
@@ -8684,7 +8717,7 @@ const areMessageRowsEqual = (prev: any, next: any) => {
   if (prev.theme?.id !== next.theme?.id) return false;
   if (prev.isGroup !== next.isGroup) return false;
 
-  if (prev.targetUser?.id !== next.targetUser?.id || prev.targetUser?.avatar_url !== next.targetUser?.avatar_url) return false;
+  if (prev.targetUser?.id !== next.targetUser?.id || prev.targetUser?.avatar_url !== next.targetUser?.avatar_url || prev.targetUser?.last_read_at !== next.targetUser?.last_read_at) return false;
   if (prev.chatAvatars !== next.chatAvatars) return false;
 
   if (prev.chatSettings?.bubble_gradient_enabled !== next.chatSettings?.bubble_gradient_enabled) return false;

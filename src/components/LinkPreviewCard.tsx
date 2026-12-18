@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { View, Text, Image, TouchableOpacity, Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { ExternalLink, Globe } from "lucide-react-native";
+import { Play } from "lucide-react-native";
 
 interface LinkMeta {
   title?: string;
@@ -88,12 +88,12 @@ export default function LinkPreviewCard({
   url,
   isMe,
   isAmoled,
-  hasReplyQuote,
+  borderRadius = 13,
 }: {
   url: string;
   isMe: boolean;
   isAmoled?: boolean;
-  hasReplyQuote?: boolean;
+  borderRadius?: number;
 }) {
   const [meta, setMeta] = useState<LinkMeta | null>(() =>
     url in memoryPreviewCache ? memoryPreviewCache[url] : null
@@ -109,55 +109,66 @@ export default function LinkPreviewCard({
     };
   }, [url]);
 
-  const domain = meta?.publisher || getDomain(url);
+  const domain = getDomain(url);
+  const isVideo = /(youtube\.com|youtu\.be|vimeo\.com|tiktok\.com)/i.test(url);
   const openUrl = () => {
     if (Platform.OS === "web" && typeof window !== "undefined") {
       window.open(url, "_blank", "noopener,noreferrer");
     }
   };
 
+  if (!meta?.title && !meta?.description && !meta?.image) {
+    return null;
+  }
+
   return (
     <TouchableOpacity
-      style={[
-        {
-          marginTop: 6,
-          borderRadius: 12,
-          overflow: "hidden",
-          backgroundColor: isAmoled
-            ? "rgba(255,255,255,0.08)"
-            : isMe
-              ? "rgba(0,0,0,0.2)"
-              : "rgba(0,0,0,0.18)",
-          borderWidth: 1,
-          borderColor: "rgba(255,255,255,0.1)",
-          maxWidth: 270,
-        },
-        hasReplyQuote && { marginHorizontal: 6 },
-      ]}
+      style={{
+        width: "100%",
+        borderRadius,
+        overflow: "hidden",
+        backgroundColor: isAmoled
+          ? "rgba(255,255,255,0.08)"
+          : isMe
+            ? "rgba(0,0,0,0.2)"
+            : "rgba(0,0,0,0.2)",
+        marginBottom: 5,
+      }}
       onPress={openUrl}
-      activeOpacity={0.82}
+      activeOpacity={0.85}
     >
       {meta?.image ? (
-        <Image
-          source={{ uri: meta.image }}
-          style={{ width: "100%", height: 122, backgroundColor: "rgba(0,0,0,0.25)" }}
-          resizeMode="cover"
-        />
+        <View style={{ width: "100%", aspectRatio: 16 / 9, position: "relative", backgroundColor: "rgba(0,0,0,0.25)" }}>
+          <Image
+            source={{ uri: meta.image }}
+            style={{ width: "100%", height: "100%" }}
+            resizeMode="cover"
+          />
+          {isVideo && (
+            <View
+              style={{
+                position: "absolute",
+                top: "50%",
+                left: "50%",
+                marginTop: -21,
+                marginLeft: -21,
+                width: 42,
+                height: 42,
+                borderRadius: 21,
+                backgroundColor: "rgba(0,0,0,0.58)",
+                justifyContent: "center",
+                alignItems: "center",
+              }}
+            >
+              <Play size={18} color="#ffffff" fill="#ffffff" style={{ marginLeft: 2 }} />
+            </View>
+          )}
+        </View>
       ) : null}
       <View style={{ paddingHorizontal: 10, paddingVertical: 8, gap: 3 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-          <Globe size={11} color="rgba(255,255,255,0.58)" />
-          <Text
-            style={{ color: "rgba(255,255,255,0.62)", fontSize: 10.5, fontWeight: "600", flex: 1 }}
-            numberOfLines={1}
-          >
-            {domain}
-          </Text>
-          <ExternalLink size={11} color="#38bdf8" />
-        </View>
         {meta?.title ? (
           <Text
-            style={{ color: "#ffffff", fontSize: 12.5, fontWeight: "700", lineHeight: 16 }}
+            style={{ color: "#ffffff", fontSize: 13.5, fontWeight: "700", lineHeight: 18 }}
             numberOfLines={2}
           >
             {meta.title}
@@ -165,19 +176,18 @@ export default function LinkPreviewCard({
         ) : null}
         {meta?.description ? (
           <Text
-            style={{ color: "rgba(255,255,255,0.72)", fontSize: 11, lineHeight: 15 }}
+            style={{ color: "rgba(255,255,255,0.74)", fontSize: 11.5, lineHeight: 15.5 }}
             numberOfLines={2}
           >
             {meta.description}
           </Text>
-        ) : !meta?.title ? (
-          <Text
-            style={{ color: "#38bdf8", fontSize: 12, fontWeight: "600", textDecorationLine: "underline" }}
-            numberOfLines={1}
-          >
-            {url}
-          </Text>
         ) : null}
+        <Text
+          style={{ color: "rgba(255,255,255,0.55)", fontSize: 11, fontWeight: "500", marginTop: 1 }}
+          numberOfLines={1}
+        >
+          {domain}
+        </Text>
       </View>
     </TouchableOpacity>
   );
