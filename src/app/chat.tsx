@@ -5400,6 +5400,7 @@ export default function ChatScreen() {
           <FlatList
             ref={flatListRef}
             data={messages}
+            extraData={deletingMsgIds}
             renderItem={renderMessage}
             keyExtractor={item => item.client_id || item.id}
             inverted
@@ -7693,7 +7694,10 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
     dissolveStartedRef.current = true;
     if (Platform.OS === "web") {
       setWebDissolving(true);
-      webDustDissolve(dissolveRef.current as unknown as HTMLElement, {
+      const domEl =
+        (typeof document !== "undefined" ? document.getElementById(`msg-dissolve-${item.id}`) : null) ||
+        (dissolveRef.current as unknown as HTMLElement);
+      webDustDissolve(domEl, {
         grain: 2,
         duration: 1800,
         maxGrains: 6000,
@@ -8547,7 +8551,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
         style={animatedStyle}
         {...(!isDesktop && (Platform.OS !== "web" || (typeof window !== "undefined" && ("ontouchstart" in window || (navigator as any)?.maxTouchPoints > 0))) ? panResponder.panHandlers : {})}
       >
-      <View ref={dissolveRef} collapsable={false} style={{ opacity: (dissolving || webDissolving) ? 0 : 1 }}>
+      <View ref={dissolveRef} nativeID={`msg-dissolve-${item.id}`} collapsable={false} style={{ opacity: (dissolving || webDissolving) ? 0 : 1 }}>
       <View
         style={[styles.messageContainer, item.isMe ? styles.messageContainerRight : styles.messageContainerLeft, { marginBottom: groupWithNext ? 3 : 10 }]}
       >

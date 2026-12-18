@@ -110,6 +110,19 @@ function captureElementToCanvas(target: HTMLElement): {
       ctx.fillStyle = bg;
       ctx.fill();
       ctx.restore();
+    } else if (cs.backgroundImage && cs.backgroundImage.includes("gradient(")) {
+      const colorMatches = cs.backgroundImage.match(/rgba?\([^)]+\)|#[0-9a-fA-F]{3,8}/g);
+      if (colorMatches && colorMatches.length >= 2) {
+        ctx.save();
+        drawRoundedRect(ctx, lx, ly, er.width, er.height, radius);
+        const grad = ctx.createLinearGradient(lx, ly, lx + er.width, ly + er.height);
+        colorMatches.forEach((col, i) => {
+          grad.addColorStop(i / (colorMatches.length - 1), col);
+        });
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.restore();
+      }
     }
 
     if (el.tagName === "IMG") {
