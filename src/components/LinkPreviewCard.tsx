@@ -125,6 +125,7 @@ export default function LinkPreviewCard({
     <TouchableOpacity
       style={{
         width: "100%",
+        minWidth: 245,
         borderRadius,
         overflow: "hidden",
         backgroundColor: isAmoled

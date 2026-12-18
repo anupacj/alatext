@@ -5967,7 +5967,6 @@ export default function ChatScreen() {
               />
             )}
           </View>
-          </View>
         </KeyboardAvoidingView>
       </View>
 
