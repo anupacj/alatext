@@ -1481,12 +1481,12 @@ export default function ChatScreen() {
       // 1. Prefer Chrome VirtualKeyboard API when it reports an active keyboard rect
       if (vk?.boundingRect && vk.boundingRect.height > 40) {
         const kbH = Math.round(vk.boundingRect.height);
-        const topY = vk.boundingRect.y > 100
-          ? Math.round(vk.boundingRect.y)
-          : Math.max(200, docHeight - kbH);
+        const inset = vk.boundingRect.y > 100
+          ? Math.max(0, docHeight - Math.round(vk.boundingRect.y))
+          : kbH;
         setIsKeyboardOpen(true);
-        setVisualViewportHeight(topY);
-        setViewportBottom(0);
+        setVisualViewportHeight(null);
+        setViewportBottom(inset);
         setTimeout(() => {
           flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
         }, 80);
@@ -1504,8 +1504,8 @@ export default function ChatScreen() {
         const keyboardActive = diff > 80 || Boolean(layoutShrankForKeyboard);
 
         setIsKeyboardOpen(keyboardActive);
-        setVisualViewportHeight(diff > 80 ? visibleBottom : null);
-        setViewportBottom(0);
+        setVisualViewportHeight(null);
+        setViewportBottom(diff > 80 ? diff : 0);
 
         if (keyboardActive) {
           setTimeout(() => {
@@ -4334,8 +4334,8 @@ export default function ChatScreen() {
         style={[
           styles.container,
           { backgroundColor: "transparent" },
-          (!isDesktop && Platform.OS === "web" && visualViewportHeight)
-            ? { flex: undefined, flexGrow: 0, height: visualViewportHeight, maxHeight: visualViewportHeight }
+          !isDesktop && Platform.OS === "web" && viewportBottom > 0
+            ? { paddingBottom: viewportBottom }
             : null,
         ]}
       >
@@ -5349,7 +5349,7 @@ export default function ChatScreen() {
           <View style={[
             styles.inputArea,
             {
-              bottom: (!isDesktop && Platform.OS === "web") ? 0 : viewportBottom,
+              bottom: viewportBottom,
               paddingBottom: isGlassKeyboardOpen ? 0 : (isKeyboardOpen ? 6 : (Platform.OS === "web" ? (isDesktop ? 16 : 22) : (Platform.OS === "ios" ? 28 : 19)))
             },
             showWallpaper && { backgroundColor: "transparent" }
