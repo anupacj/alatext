@@ -1476,6 +1476,7 @@ export default function ChatScreen() {
 
   const [viewportBottom, setViewportBottom] = useState(0);
   const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
+  const [kbDebugText, setKbDebugText] = useState<string | null>(null);
   const [visualViewportHeight, setVisualViewportHeight] = useState<number | null>(null);
   const [composerHeight, setComposerHeight] = useState(20);
   const baselineWindowHeightRef = useRef<number>(Dimensions.get("window").height);
@@ -1530,51 +1531,96 @@ export default function ChatScreen() {
     if (isDesktop) return;
 
     let fullKavHeight = 0;
+    const kbDebugEnabled = new URLSearchParams(window.location.search).get("kbdebug") === "1";
+
+    // Hidden probe to read CSS env(keyboard-inset-height) without double-counting
+    const envProbe = document.createElement("div");
+    envProbe.style.cssText =
+      "position:fixed;left:-9999px;top:0;width:0;height:env(keyboard-inset-height, 0px);pointer-events:none;visibility:hidden;";
+    document.body.appendChild(envProbe);
 
     const vk = (navigator as any).virtualKeyboard;
     if (vk) {
       vk.overlaysContent = true;
       let rafId: number | null = null;
+      const timers: number[] = [];
       const computeAndApply = () => {
         resetScroll();
         const kavEl = document.getElementById("chat-kav-container");
         const kavBottom = kavEl ? Math.round(kavEl.getBoundingClientRect().bottom) : window.innerHeight;
         const r = vk.boundingRect;
-        if (!r || r.height === 0) {
+        const rawKbHeight = Math.round(r?.height || 0);
+        const rawKbY = Math.round(r?.y || 0);
+        const envKbHeight = Math.round(envProbe.getBoundingClientRect().height || 0);
+        const kbHeight = Math.max(rawKbHeight, envKbHeight);
+        const vv = window.visualViewport;
+        const vvH = vv ? Math.round(vv.height) : window.innerHeight;
+        const vvTop = vv ? Math.round(vv.offsetTop || 0) : 0;
+        const vvDiff = vv ? Math.max(0, Math.round(kavBottom - (vv.height + (vv.offsetTop || 0)))) : 0;
+        const browserShrankBy = fullKavHeight > 0 ? Math.max(0, fullKavHeight - kavBottom) : 0;
+        const isFs = !!(document.fullscreenElement || (document as any).webkitFullscreenElement);
+
+        let nextLift = 0;
+        let branch = "closed";
+
+        if (vvDiff > 80) {
+          // Layout container stayed taller than the visible viewport (works even if vk.boundingRect is stale/0)
+          nextLift = vvDiff;
+          branch = "vvDiff";
+        } else if (kbHeight === 0) {
           if (kavBottom > 0) {
             fullKavHeight = Math.max(fullKavHeight, kavBottom);
           }
-          setViewportBottom(0);
-          setIsKeyboardOpen(false);
-          return;
-        }
-        const kbHeight = Math.round(r.height);
-        const vv = window.visualViewport;
-        const vvDiff = vv ? Math.max(0, Math.round(kavBottom - (vv.height + (vv.offsetTop || 0)))) : 0;
-        const browserShrankBy = fullKavHeight > 0 ? Math.max(0, fullKavHeight - kavBottom) : 0;
-        let nextLift = 0;
-
-        if (vvDiff > 80) {
-          // Layout container stayed taller than the visible viewport (e.g. fullscreen overlay gap)
-          nextLift = vvDiff;
+          nextLift = 0;
+          branch = "closed";
         } else if (browserShrankBy >= kbHeight * 0.6) {
           // Browser already shrank the layout container for the keyboard (resizes-content mode)
           nextLift = Math.max(0, kbHeight - browserShrankBy);
+          branch = "shrank";
         } else {
-          const liftFromY = Math.max(0, Math.round(kavBottom - r.y));
-          const yMatchesContainer = Math.abs(liftFromY - kbHeight) <= 60 && liftFromY <= kavBottom * 0.58;
+          const liftFromY = rawKbHeight > 0 ? Math.max(0, Math.round(kavBottom - rawKbY)) : -1;
+          const yMatchesContainer =
+            liftFromY >= 0 && Math.abs(liftFromY - rawKbHeight) <= 60 && liftFromY <= kavBottom * 0.58;
           if (yMatchesContainer) {
             nextLift = liftFromY;
+            branch = "fromY";
           } else {
-            // Samsung fullscreen: r.y can be shifted upward while kavBottom stayed full height; use r.height directly
-            nextLift = (fullKavHeight === 0 && kbHeight > kavBottom * 0.62) ? 0 : kbHeight;
+            // Samsung fullscreen: r.y can be shifted upward (or r.height=0 while env() is set); use kbHeight directly
+            nextLift = fullKavHeight === 0 && kbHeight > kavBottom * 0.62 ? 0 : kbHeight;
+            branch = nextLift === 0 ? "guard0" : "kbH";
           }
         }
+
+        const diag = {
+          ih: Math.round(window.innerHeight),
+          kav: kavBottom,
+          full: fullKavHeight,
+          ry: rawKbY,
+          rh: rawKbHeight,
+          env: envKbHeight,
+          vv: vvH,
+          vvt: vvTop,
+          vvDiff,
+          lift: nextLift,
+          fs: isFs ? 1 : 0,
+          b: branch,
+        };
+        (window as any).__ALATEXT_KB_DEBUG__ = diag;
+        if (kbDebugEnabled) {
+          setKbDebugText(
+            `ih=${diag.ih} kav=${diag.kav} full=${diag.full} ry=${diag.ry} rh=${diag.rh} env=${diag.env} vv=${diag.vv}+${diag.vvt} lift=${diag.lift} fs=${diag.fs} [${diag.b}]`
+          );
+        }
+
+        const kbOpen = nextLift > 0 || kbHeight > 0 || vvDiff > 80;
         setViewportBottom(nextLift);
-        setIsKeyboardOpen(true);
-        setTimeout(() => {
-          flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
-        }, 80);
+        setIsKeyboardOpen(kbOpen);
+        if (kbOpen) {
+          const t = window.setTimeout(() => {
+            flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
+          }, 80);
+          timers.push(t);
+        }
       };
       const update = () => {
         computeAndApply();
@@ -1584,19 +1630,40 @@ export default function ChatScreen() {
           computeAndApply();
         });
       };
+      const scheduleUpdate = () => {
+        update();
+        timers.push(window.setTimeout(update, 120));
+        timers.push(window.setTimeout(update, 350));
+      };
+      const handleFullscreenChange = () => {
+        fullKavHeight = 0;
+        scheduleUpdate();
+      };
       update();
       vk.addEventListener("geometrychange", update);
       window.addEventListener("resize", update);
       window.visualViewport?.addEventListener("resize", update);
+      window.visualViewport?.addEventListener("scroll", update);
+      document.addEventListener("focusin", scheduleUpdate);
+      document.addEventListener("focusout", scheduleUpdate);
+      document.addEventListener("fullscreenchange", handleFullscreenChange);
+      document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
       const kavEl = document.getElementById("chat-kav-container");
       const ro = typeof ResizeObserver !== "undefined" && kavEl ? new ResizeObserver(update) : null;
       if (ro && kavEl) ro.observe(kavEl);
       return () => {
         if (rafId !== null) cancelAnimationFrame(rafId);
+        timers.forEach((t) => window.clearTimeout(t));
         vk.removeEventListener("geometrychange", update);
         window.removeEventListener("resize", update);
         window.visualViewport?.removeEventListener("resize", update);
+        window.visualViewport?.removeEventListener("scroll", update);
+        document.removeEventListener("focusin", scheduleUpdate);
+        document.removeEventListener("focusout", scheduleUpdate);
+        document.removeEventListener("fullscreenchange", handleFullscreenChange);
+        document.removeEventListener("webkitfullscreenchange", handleFullscreenChange);
         ro?.disconnect();
+        envProbe.remove();
         try {
           vk.overlaysContent = false;
         } catch {}
@@ -1607,12 +1674,20 @@ export default function ChatScreen() {
     const handleFallbackViewport = () => {
       resetScroll();
       if (!window.visualViewport) return;
-      const docHeight = Math.round(document.documentElement.clientHeight || window.innerHeight);
+      const kavEl = document.getElementById("chat-kav-container");
+      const docHeight = Math.round(
+        kavEl ? kavEl.getBoundingClientRect().bottom : (document.documentElement.clientHeight || window.innerHeight)
+      );
       const visibleBottom = Math.ceil(window.visualViewport.height) + Math.round(window.visualViewport.offsetTop || 0);
       const diff = Math.max(0, docHeight - visibleBottom);
       const kbOpen = diff > 80;
       setIsKeyboardOpen(kbOpen);
       setViewportBottom(kbOpen ? diff : 0);
+      if (kbDebugEnabled) {
+        setKbDebugText(
+          `fb doc=${docHeight} vv=${Math.round(window.visualViewport.height)}+${Math.round(window.visualViewport.offsetTop || 0)} diff=${diff}`
+        );
+      }
       if (kbOpen) {
         setTimeout(() => {
           flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
@@ -1626,6 +1701,7 @@ export default function ChatScreen() {
     return () => {
       window.visualViewport?.removeEventListener("resize", handleFallbackViewport);
       window.visualViewport?.removeEventListener("scroll", handleFallbackViewport);
+      envProbe.remove();
     };
   }, [isDesktop]);
 
@@ -4393,6 +4469,11 @@ export default function ChatScreen() {
     );
   }, [messages, targetUser, chatSettings, isGroup, handleApplyWallpaper, deleteMessage, finalizeDeleteMessage, deletingMsgIds, handlePinMessage, highlightedMsgId, scrollToAndHighlightMessage, chatAvatars, isAmoled, styles, theme, isDesktop]);
 
+  const listExtraData = useMemo(
+    () => ({ deletingMsgIds, highlightedMsgId }),
+    [deletingMsgIds, highlightedMsgId]
+  );
+
   const screenRadius = (styles.container as any)?.borderRadius ?? theme.screenRadius ?? 0;
 
   const chatViewContent = (
@@ -5444,7 +5525,7 @@ export default function ChatScreen() {
           <FlatList
             ref={flatListRef}
             data={messages}
-            extraData={deletingMsgIds}
+            extraData={listExtraData}
             renderItem={renderMessage}
             keyExtractor={item => item.client_id || item.id}
             inverted
@@ -5473,7 +5554,6 @@ export default function ChatScreen() {
               },
             ]}
             showsVerticalScrollIndicator={false}
-            extraData={highlightedMsgId}
             onScrollToIndexFailed={(info) => {
               setTimeout(() => {
                 flatListRef.current?.scrollToIndex({
@@ -5484,6 +5564,27 @@ export default function ChatScreen() {
               }, 100);
             }}
           />
+        )}
+
+        {Platform.OS === "web" && kbDebugText && (
+          <View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              top: 76,
+              left: 8,
+              right: 8,
+              zIndex: 9999,
+              backgroundColor: "rgba(0,0,0,0.82)",
+              paddingHorizontal: 8,
+              paddingVertical: 4,
+              borderRadius: 6,
+            }}
+          >
+            <Text style={{ color: "#22c55e", fontSize: 10, fontFamily: "monospace" }}>
+              {kbDebugText}
+            </Text>
+          </View>
         )}
 
         <KeyboardAvoidingView
