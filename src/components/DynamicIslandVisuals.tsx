@@ -659,13 +659,11 @@ export function DynamicIslandExpandedView({
           ) : null}
         </View>
 
-        {/* Top-Right Cluster: Device Time, Partner Battery (2-person icon) & Self Battery (1-person icon) */}
+        {/* Top-Right Cluster: Partner Battery (2-person icon) & Self Battery (1-person icon) */}
         <View style={visualStyles.headerStatusCluster}>
-          <View style={visualStyles.statusMetaPill}>
-            <Text style={visualStyles.statusTimeText}>{deviceTime}</Text>
-            {partnerBattery !== null && (
-              <>
-                <View style={visualStyles.statusDotSep} />
+          {(partnerBattery !== null || myEffectiveBattery !== null) && (
+            <View style={visualStyles.statusMetaPill}>
+              {partnerBattery !== null && (
                 <View style={visualStyles.batteryMetricGroup}>
                   <Users size={10} strokeWidth={2} color="rgba(255, 255, 255, 0.58)" />
                   <BatteryGlyph
@@ -683,11 +681,11 @@ export function DynamicIslandExpandedView({
                     {partnerBattery.level}%
                   </Text>
                 </View>
-              </>
-            )}
-            {myEffectiveBattery !== null && (
-              <>
+              )}
+              {partnerBattery !== null && myEffectiveBattery !== null && (
                 <View style={visualStyles.statusDotSep} />
+              )}
+              {myEffectiveBattery !== null && (
                 <View style={visualStyles.batteryMetricGroup}>
                   <User size={10} strokeWidth={2} color="rgba(255, 255, 255, 0.58)" />
                   <BatteryGlyph
@@ -705,9 +703,9 @@ export function DynamicIslandExpandedView({
                     {myEffectiveBattery.level}%
                   </Text>
                 </View>
-              </>
-            )}
-          </View>
+              )}
+            </View>
+          )}
           <TouchableOpacity
             style={visualStyles.expandedCollapseBtn}
             onPress={onCollapse}
