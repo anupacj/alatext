@@ -8071,29 +8071,53 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
         )}
         <View
           style={[
-            {
-              flexDirection: "row",
-              flexWrap: "wrap",
-              alignItems: "flex-end",
-              justifyContent: "flex-start",
-            },
+            { position: "relative" },
             item.reply_to_id && { paddingHorizontal: 6 },
           ]}
         >
-          <View style={{ flexShrink: 1, marginRight: 6 }}>
-            {renderFormattedContent(
-              typeof item.text === "string" ? item.text : (item.text ? JSON.stringify(item.text) : ""),
-              {
-                isShimmer,
-                baseStyle: [styles.messageText, item.isMe ? styles.messageTextRight : styles.messageTextLeft],
-                textColor: loveTextColor,
-                isMe: item.isMe,
-                fontFamily: activeFont,
-                isLove,
-              }
-            )}
-          </View>
-          <View style={{ flexDirection: "row", alignItems: "center", marginLeft: "auto", paddingLeft: 2, marginBottom: -1 }}>
+          {renderFormattedContent(
+            typeof item.text === "string" ? item.text : (item.text ? JSON.stringify(item.text) : ""),
+            {
+              isShimmer,
+              baseStyle: [styles.messageText, item.isMe ? styles.messageTextRight : styles.messageTextLeft],
+              textColor: loveTextColor,
+              isMe: item.isMe,
+              fontFamily: activeFont,
+              isLove,
+              trailingSpacer: (
+                <Text
+                  style={[
+                    styles.timeText,
+                    {
+                      color: "transparent",
+                      opacity: 0,
+                      lineHeight: 16,
+                    },
+                  ]}
+                >
+                  {`\u00A0\u00A0${String(displayTime || "00:00").replace(/ /g, "\u00A0")}${
+                    item.status === "sending"
+                      ? "\u00A0..."
+                      : item.status === "failed"
+                        ? "\u00A0(failed)"
+                        : item.isMe
+                          ? "\u00A0\u00A0\u00A0\u00A0\u00A0"
+                          : "\u00A0"
+                  }`}
+                </Text>
+              ),
+            }
+          )}
+          <View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              right: item.reply_to_id ? 6 : 0,
+              bottom: 1,
+              flexDirection: "row",
+              alignItems: "center",
+            }}
+          >
             <Text style={[styles.timeText, { color: inlineTimeColor, lineHeight: 14 }]}>
               {displayTime}
               {item.status === "sending" && <Text> <SendingDots /></Text>}

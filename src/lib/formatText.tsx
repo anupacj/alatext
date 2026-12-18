@@ -11,6 +11,7 @@ export interface FormatOptions {
   isMe?: boolean;
   fontFamily?: string | null;
   isLove?: boolean;
+  trailingSpacer?: React.ReactNode;
 }
 
 const HEART_SPLIT_REGEX = /(❤️|🩷|🧡|💛|💚|💙|🩵|💜|🤎|🖤|🤍|💔|❤️‍🔥|❤️‍🩹|❣️|💕|💞|💓|💗|💖|💘|💝|💟|💌|🫶)/u;
@@ -110,6 +111,7 @@ export function renderFormattedContent(
           spread={115}
           style={[options.baseStyle, fontStyle, wrapStyle]}
         />
+        {options.trailingSpacer}
       </Text>
     );
   }
@@ -122,6 +124,7 @@ export function renderFormattedContent(
     return (
       <Text style={[options.baseStyle, fontStyle, colorStyle, wrapStyle]}>
         {options.isLove ? renderTextOrHearts(text, "plain") : text}
+        {options.trailingSpacer}
       </Text>
     );
   }
@@ -180,6 +183,7 @@ export function renderFormattedContent(
         }
         return options.isLove ? renderTextOrHearts(part, `t-${i}`) : part;
       })}
+      {options.trailingSpacer}
     </Text>
   );
 }
