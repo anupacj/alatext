@@ -30,6 +30,7 @@ import VideoPlayerBubble from "../components/VideoPlayerBubble";
 import VoiceRecorder from "../components/VoiceRecorder";
 import ChatSidebar from "../components/ChatSidebar";
 import { BlurView, BlurTargetView } from "expo-blur";
+import { useDissolve } from "dissolve-ui";
 import {
   getInitialCachedMessages,
   prewarmChatCache,
@@ -3433,8 +3434,20 @@ export default function ChatScreen() {
     }
   }, [inputText, user, id, editingMsgId, replyingTo, messageFont, isShimmerActive, chatSettings?.font_family, checkLiveLoveTrigger, triggerMoodWallpaper]);
 
-  const deleteMessage = useCallback(async (msgId: string) => {
-    // 1. Optimistically remove from state immediately
+  const [deletingMsgIds, setDeletingMsgIds] = useState<Record<string, boolean>>({});
+  const deletingMsgIdsRef = useRef<Record<string, boolean>>({});
+
+  const finalizeDeleteMessage = useCallback(async (msgId: string) => {
+    if (!deletingMsgIdsRef.current[msgId]) return;
+    delete deletingMsgIdsRef.current[msgId];
+    setDeletingMsgIds(prev => {
+      if (!prev[msgId]) return prev;
+      const next = { ...prev };
+      delete next[msgId];
+      return next;
+    });
+
+    // 1. Optimistically remove from state after dissolve completes
     setMessages(prev => {
       const next = prev.filter(m => m.id !== msgId);
       saveCachedMessages(id as string, next);
@@ -3471,6 +3484,18 @@ export default function ChatScreen() {
       console.error("Delete DB error:", e);
     }
   }, [id, user?.id]);
+
+  const deleteMessage = useCallback((msgId: string) => {
+    if (deletingMsgIdsRef.current[msgId]) return;
+    deletingMsgIdsRef.current[msgId] = true;
+    setDeletingMsgIds(prev => ({ ...prev, [msgId]: true }));
+    // Safety fallback if the row is unmounted/offscreen so deletion still completes
+    setTimeout(() => {
+      if (deletingMsgIdsRef.current[msgId]) {
+        finalizeDeleteMessage(msgId);
+      }
+    }, 2400);
+  }, [finalizeDeleteMessage]);
 
   const handleUploadFiles = useCallback(async (files: (File | Blob)[]) => {
     const selectedFiles = Array.from(files).slice(0, 10);
@@ -4313,13 +4338,15 @@ export default function ChatScreen() {
         setPdfViewerUrl={setPdfViewerUrl} setPdfViewerTitle={setPdfViewerTitle}
         handlePinMessage={handlePinMessage}
         isHighlighted={highlightedMsgId === item.id}
+        isDeleting={Boolean(deletingMsgIds[item.id])}
+        onFinishDelete={finalizeDeleteMessage}
         onScrollToMessage={scrollToAndHighlightMessage}
         chatAvatars={chatAvatars}
         isDesktop={isDesktop}
         chatBlurTargetRef={chatBlurTargetRef}
       />
     );
-  }, [messages, targetUser, chatSettings, isGroup, handleApplyWallpaper, deleteMessage, handlePinMessage, highlightedMsgId, scrollToAndHighlightMessage, chatAvatars, isAmoled, styles, theme, isDesktop]);
+  }, [messages, targetUser, chatSettings, isGroup, handleApplyWallpaper, deleteMessage, finalizeDeleteMessage, deletingMsgIds, handlePinMessage, highlightedMsgId, scrollToAndHighlightMessage, chatAvatars, isAmoled, styles, theme, isDesktop]);
 
   const screenRadius = (styles.container as any)?.borderRadius ?? theme.screenRadius ?? 0;
 
@@ -7653,8 +7680,23 @@ const SnappyCheckmark = React.memo(({ isRead, isAmoled, theme, styles }: any) =>
 });
 
 // --- MessageRow Component for Animations & Gradients ---
-const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, isGroup, isDesktop, setReplyingTo, setEditingMsgId, setInputText, deleteMessage, handleApplyWallpaper, setSettingsVisible, setImageViewerUrl, setPdfViewerUrl, setPdfViewerTitle, handlePinMessage, isAmoled, styles, theme, isHighlighted, onScrollToMessage, chatAvatars, chatBlurTargetRef }: any) => {
+const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, isGroup, isDesktop, setReplyingTo, setEditingMsgId, setInputText, deleteMessage, isDeleting, onFinishDelete, handleApplyWallpaper, setSettingsVisible, setImageViewerUrl, setPdfViewerUrl, setPdfViewerTitle, handlePinMessage, isAmoled, styles, theme, isHighlighted, onScrollToMessage, chatAvatars, chatBlurTargetRef }: any) => {
   if (item.type === "wallpaper_deck" || item.type === "chat_avatar" || item.type === "msg_edit") return null;
+
+  const { ref: dissolveRef, dissolving, dissolve } = useDissolve();
+  const dissolveStartedRef = useRef(false);
+
+  useEffect(() => {
+    if (!isDeleting || dissolveStartedRef.current) return;
+    dissolveStartedRef.current = true;
+    dissolve({
+      preset: 'dust',
+      grain: 2,
+      duration: 1800,
+    }).finally(() => {
+      onFinishDelete?.(item.id);
+    });
+  }, [isDeleting, item.id, dissolve, onFinishDelete]);
 
   // Live entrance: only newly sending messages or fresh received messages animate (avoids second bounce on status update/ID swap)
   const isLiveEntrance = useRef(
@@ -8492,6 +8534,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
         style={animatedStyle}
         {...(!isDesktop && (Platform.OS !== "web" || (typeof window !== "undefined" && ("ontouchstart" in window || (navigator as any)?.maxTouchPoints > 0))) ? panResponder.panHandlers : {})}
       >
+      <View ref={dissolveRef} collapsable={false} style={{ opacity: dissolving ? 0 : 1 }}>
       <View
         style={[styles.messageContainer, item.isMe ? styles.messageContainerRight : styles.messageContainerLeft, { marginBottom: groupWithNext ? 3 : 10 }]}
       >
@@ -8697,6 +8740,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
           )}
         </Pressable>
       </View>
+      </View>
       </Animated.View>
     </View>
   );
@@ -8713,6 +8757,7 @@ const areMessageRowsEqual = (prev: any, next: any) => {
   if (prev.index !== next.index) return false;
 
   if (prev.isHighlighted !== next.isHighlighted) return false;
+  if (prev.isDeleting !== next.isDeleting) return false;
 
   if (prev.isAmoled !== next.isAmoled) return false;
   if (prev.theme?.id !== next.theme?.id) return false;
