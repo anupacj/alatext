@@ -1411,7 +1411,14 @@ export default function ChatScreen() {
   const [viewportBottom, setViewportBottom] = useState(0);
   const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
   const [visualViewportHeight, setVisualViewportHeight] = useState<number | null>(null);
+  const [composerHeight, setComposerHeight] = useState(20);
   const baselineWindowHeightRef = useRef<number>(Dimensions.get("window").height);
+
+  useEffect(() => {
+    if (!inputText) {
+      setComposerHeight(20);
+    }
+  }, [inputText]);
 
   useEffect(() => {
     if (Platform.OS === "web") return;
@@ -1462,10 +1469,14 @@ export default function ChatScreen() {
         const offsetTop = Math.round(window.visualViewport.offsetTop || 0);
         const diff = layoutHeight - (visualHeight + offsetTop);
         const isNarrowOrMobile = window.innerWidth < 768;
-        const keyboardActive = diff > 40 || (isNarrowOrMobile && window.screen && visualHeight < window.screen.height * 0.75);
+        const layoutShrankForKeyboard = isNarrowOrMobile && window.screen && layoutHeight < window.screen.height * 0.78;
+        const keyboardActive = diff > 80 || Boolean(layoutShrankForKeyboard);
 
         setIsKeyboardOpen(keyboardActive);
-        setVisualViewportHeight(keyboardActive ? visualHeight : null);
+        // Only override container height with visualViewportHeight when the browser did NOT shrink the layout viewport
+        // (e.g., iOS Safari). On Android Chrome with interactive-widget=resizes-content, #root already fits the keyboard
+        // cleanly, and forcing visualViewportHeight leaves a ~20px black strip above the keyboard in fullscreen.
+        setVisualViewportHeight(diff > 80 ? visualHeight : null);
         setViewportBottom(0);
 
         if (keyboardActive) {
@@ -5576,7 +5587,7 @@ export default function ChatScreen() {
                       theme.id === 'light' ? { backgroundColor: 'rgba(255,255,255,0.88)', borderColor: 'rgba(0,0,0,0.08)' } :
                       theme.id === 'pink' ? { backgroundColor: 'rgba(252,231,243,0.88)', borderColor: 'rgba(131,24,67,0.12)' } :
                       { backgroundColor: 'rgba(43,45,49,0.88)', borderColor: 'rgba(255,255,255,0.08)' },
-                      inputText.includes("\n") ? { height: undefined, minHeight: 46, maxHeight: 120 } : { height: 46 },
+                      composerHeight > 24 ? { height: undefined, minHeight: 46, maxHeight: 120, paddingVertical: 8 } : { height: 46 },
                       { overflow: "hidden" }
                     ]}
                   >
@@ -5681,17 +5692,31 @@ export default function ChatScreen() {
                       ref={textInputRef}
                       showSoftInputOnFocus={Platform.OS === "web" ? true : !isGlassKeyboardOpen}
                       inputMode={isGlassKeyboardOpen && Platform.OS !== "web" ? "none" : "text"}
+                      {...(Platform.OS === "web" ? ({ rows: 1 } as any) : {})}
                       style={[
                         styles.textInput, 
                         (messageFont && messageFont !== "system") 
                           ? { fontFamily: messageFont } 
                           : (chatSettings?.font_family && chatSettings.font_family !== "system" ? { fontFamily: chatSettings.font_family } : {}),
-                        inputText.includes("\n") ? { height: undefined, minHeight: 24, maxHeight: 100 } : { height: 24 }
+                        !inputText
+                          ? { height: 20, minHeight: 20 }
+                          : { height: composerHeight, minHeight: 20, maxHeight: 100 }
                       ]} 
+                      onContentSizeChange={(e: any) => {
+                        if (!inputText) {
+                          setComposerHeight(20);
+                          return;
+                        }
+                        const h = Math.ceil(e?.nativeEvent?.contentSize?.height || 20);
+                        setComposerHeight(Math.max(20, Math.min(100, h)));
+                      }}
                       placeholder={`Message #${name || "chat"}`} 
                       placeholderTextColor={theme.id === "pink" ? "rgba(244, 114, 182, 0.6)" : (isAmoled ? "#888888" : theme.textMuted)}
                       value={inputText}
-                      onChangeText={handleInputChange}
+                      onChangeText={(txt: string) => {
+                        if (!txt) setComposerHeight(20);
+                        handleInputChange(txt);
+                      }}
                       onFocus={() => {
                         tabTitleManager.clearUnread();
                       }}
@@ -6900,8 +6925,7 @@ const createStyles = (isAmoled: boolean, theme: any, isDesktop: boolean = false)
     color: isAmoled ? "#ffffff" : (theme.id === "pink" ? "#ffffff" : theme.text),
     fontSize: 15,
     lineHeight: 20,
-    height: "100%",
-    minHeight: 36,
+    minHeight: 20,
     alignSelf: "center",
     paddingTop: 0,
     paddingBottom: 0,
