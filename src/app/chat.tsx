@@ -1529,30 +1529,60 @@ export default function ChatScreen() {
 
     if (isDesktop) return;
 
+    let fullKavHeight = 0;
+
     const vk = (navigator as any).virtualKeyboard;
     if (vk) {
       vk.overlaysContent = true;
-      const update = () => {
+      let rafId: number | null = null;
+      const computeAndApply = () => {
         resetScroll();
+        const kavEl = document.getElementById("chat-kav-container");
+        const kavBottom = kavEl ? Math.round(kavEl.getBoundingClientRect().bottom) : window.innerHeight;
         const r = vk.boundingRect;
         if (!r || r.height === 0) {
+          if (kavBottom > 0) {
+            fullKavHeight = Math.max(fullKavHeight, kavBottom);
+          }
           setViewportBottom(0);
           setIsKeyboardOpen(false);
           return;
         }
-        const nextLift = Math.max(0, Math.round(window.innerHeight - r.y));
+        const browserShrankBy = fullKavHeight > 0 ? Math.max(0, fullKavHeight - kavBottom) : 0;
+        let nextLift = 0;
+        if (browserShrankBy >= r.height * 0.6) {
+          // Browser (e.g. Samsung in fullscreen) already shrank the layout container for the keyboard
+          nextLift = Math.max(0, Math.round(r.height - browserShrankBy));
+        } else {
+          const rawLift = Math.max(0, Math.round(kavBottom - r.y));
+          // Sanity guard: if rawLift exceeds 55% of the container height, the container already shrank
+          nextLift = rawLift > kavBottom * 0.55 ? 0 : Math.min(rawLift, Math.round(r.height));
+        }
         setViewportBottom(nextLift);
         setIsKeyboardOpen(true);
         setTimeout(() => {
           flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
         }, 80);
       };
+      const update = () => {
+        computeAndApply();
+        if (rafId !== null) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          computeAndApply();
+        });
+      };
       update();
       vk.addEventListener("geometrychange", update);
       window.addEventListener("resize", update);
+      const kavEl = document.getElementById("chat-kav-container");
+      const ro = typeof ResizeObserver !== "undefined" && kavEl ? new ResizeObserver(update) : null;
+      if (ro && kavEl) ro.observe(kavEl);
       return () => {
+        if (rafId !== null) cancelAnimationFrame(rafId);
         vk.removeEventListener("geometrychange", update);
         window.removeEventListener("resize", update);
+        ro?.disconnect();
         try {
           vk.overlaysContent = false;
         } catch {}
@@ -5443,6 +5473,7 @@ export default function ChatScreen() {
         )}
 
         <KeyboardAvoidingView
+          nativeID="chat-kav-container"
           enabled={Platform.OS === "ios"}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
           keyboardVerticalOffset={0}
