@@ -171,8 +171,11 @@ export default function ChatSidebar({ activeChatId, onSelectChat, onToggleCollap
         if (lastMsg) {
           if (lastMsg.type === "image") lastMsgText = "📷 Image";
           else if (lastMsg.type === "video") lastMsgText = "🎥 Video";
-          else if (lastMsg.type === "audio") lastMsgText = "🎵 Voice note";
+          else if (lastMsg.type === "audio" || lastMsg.type === "voice") lastMsgText = "🎵 Voice note";
+          else if (lastMsg.type === "sticker") lastMsgText = "🎭 Sticker";
+          else if (lastMsg.type === "document" || lastMsg.type === "file") lastMsgText = "📄 Document";
           else if (lastMsg.type === "alert" || lastMsg.content?.startsWith('{"title":')) lastMsgText = "🚨 Custom Alert";
+          else if (typeof lastMsg.content === "string" && /\/chat-docs\/|\.pdf(\?|$)/i.test(lastMsg.content)) lastMsgText = "📄 PDF Document";
           else lastMsgText = lastMsg.content;
         }
         const lastMsgTime = lastMsg

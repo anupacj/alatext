@@ -16,6 +16,7 @@ import {
   Minimize2,
   MessageSquare,
   Palette,
+  Image as ImageIcon,
   ChevronLeft,
   ChevronRight,
   Reply,
@@ -258,6 +259,13 @@ export default function AlaContextMenu() {
     if (newIdx >= THEME_LIST.length) newIdx = 0;
     if (newIdx < 0) newIdx = THEME_LIST.length - 1;
     setTheme(THEME_LIST[newIdx].id);
+  };
+
+  const handleCycleWallpaper = (dir: "next" | "prev") => {
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("ala_cycle_wallpaper", { detail: { dir } }));
+    }
+    closeMenu();
   };
 
   const handleRefresh = () => {
@@ -523,6 +531,35 @@ export default function AlaContextMenu() {
                   {THEME_LIST[currentThemeIdx >= 0 ? currentThemeIdx : 0].label}
                 </Text>
                 <TouchableOpacity onPress={() => handleNextTheme("next")} style={styles.arrowBtn} activeOpacity={0.7}>
+                  <ChevronRight size={14} strokeWidth={1.5} color={isAmoled ? "#fff" : theme.text} />
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Quick Wallpaper Switcher */}
+            <View style={[styles.themeRow, { marginTop: 4 }]}>
+              <View style={{ flexDirection: "row", alignItems: "center" }}>
+                <ImageIcon size={14} strokeWidth={1.5} color={isAmoled ? "#e5e7eb" : theme.textMuted} style={{ marginRight: 8 }} />
+                <Text style={[styles.themeLabel, { color: isAmoled ? "#aaa" : theme.textMuted }]}>Wallpaper</Text>
+              </View>
+              <View
+                style={[
+                  styles.themeSelector,
+                  {
+                    backgroundColor:
+                      theme.id === "light" || theme.id === "pink"
+                        ? "rgba(0,0,0,0.06)"
+                        : "rgba(255,255,255,0.08)",
+                  },
+                ]}
+              >
+                <TouchableOpacity onPress={() => handleCycleWallpaper("prev")} style={styles.arrowBtn} activeOpacity={0.7}>
+                  <ChevronLeft size={14} strokeWidth={1.5} color={isAmoled ? "#fff" : theme.text} />
+                </TouchableOpacity>
+                <Text style={[styles.themeValueText, { color: isAmoled ? "#fff" : theme.text }]}>
+                  Switch
+                </Text>
+                <TouchableOpacity onPress={() => handleCycleWallpaper("next")} style={styles.arrowBtn} activeOpacity={0.7}>
                   <ChevronRight size={14} strokeWidth={1.5} color={isAmoled ? "#fff" : theme.text} />
                 </TouchableOpacity>
               </View>

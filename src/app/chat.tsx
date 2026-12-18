@@ -23,6 +23,7 @@ import ShinyText from "../components/ShinyText";
 import { DoodleOverlay } from "../components/DoodleOverlay";
 import ChatInfoModal from "../components/ChatInfoModal";
 import ZoomableImageViewer from "../components/ZoomableImageViewer";
+import LinkPreviewCard from "../components/LinkPreviewCard";
 import { tryEnterFullscreen } from "../lib/fullscreen";
 import AudioPlayerBubble from "../components/AudioPlayerBubble";
 import VideoPlayerBubble from "../components/VideoPlayerBubble";
@@ -67,6 +68,7 @@ import {
   persistDeckToCloud,
   broadcastDeckUpdate,
   getActiveSlot,
+  getAllSlots,
   getNextRotatedSlot,
   getSlotByMood,
   createDefaultDeck,
@@ -1036,6 +1038,57 @@ export default function ChatScreen() {
     }));
   }, [id, user]);
 
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof window === "undefined") return;
+    const onCycleWallpaper = (ev: any) => {
+      const dir = ev?.detail?.dir === "prev" ? "prev" : "next";
+      const currentDeck = wallpaperDeckRef.current;
+      if (!currentDeck || !id || !user) return;
+      const slots = getAllSlots(currentDeck.groups || []).filter((s) => !!s.url);
+      if (slots.length === 0) return;
+      const curIdx = slots.findIndex((s) => s.id === currentDeck.activeSlotId);
+      const nextIdx =
+        curIdx < 0
+          ? 0
+          : dir === "next"
+            ? (curIdx + 1) % slots.length
+            : (curIdx - 1 + slots.length) % slots.length;
+      const nextSlot = slots[nextIdx];
+      if (!nextSlot) return;
+
+      const updatedDeck: WallpaperDeckConfig = {
+        ...currentDeck,
+        activeSlotId: nextSlot.id,
+        updatedAt: Date.now(),
+        updatedBy: user.id,
+      };
+      setWallpaperDeck(updatedDeck);
+      wallpaperDeckRef.current = updatedDeck;
+      saveDeckToLocal(id as string, updatedDeck);
+      persistDeckToCloud(id as string, user.id, updatedDeck);
+      broadcastDeckUpdate(id as string, user.id, updatedDeck);
+
+      setChatSettings((prev: any) => {
+        const next: any = {
+          ...(prev || {}),
+          wallpaper_url: nextSlot.url,
+          wallpaper_dim: nextSlot.dim || 0,
+          wallpaper_blur: nextSlot.blur || 0,
+          wallpaper_zoom: nextSlot.zoom || 1,
+        };
+        if (updatedDeck.autoMatchBubbles !== false && !prev?.personal_color_override) {
+          const colors = getSmartBubbleColors(nextSlot);
+          next.bubble_color_sent = colors.sent;
+          next.bubble_color_received = colors.received;
+        }
+        AsyncStorage.setItem(`chat_${id}_settings`, JSON.stringify(next)).catch(() => {});
+        return next;
+      });
+    };
+    window.addEventListener("ala_cycle_wallpaper", onCycleWallpaper);
+    return () => window.removeEventListener("ala_cycle_wallpaper", onCycleWallpaper);
+  }, [id, user]);
+
   const triggerLoveGlow = useCallback(() => {
     setLoveGlowActive(true);
     setFloatingHeartsActive(true);
@@ -1152,7 +1205,7 @@ export default function ChatScreen() {
 
   const headerGlassStyle = React.useMemo(() => {
     if (isAmoled) return { backgroundColor: 'rgba(0,0,0,0.85)', borderColor: '#222' };
-    if (showWallpaper) return { backgroundColor: 'rgba(20,20,30,0.65)', borderColor: 'rgba(255,255,255,0.12)' };
+    if (showWallpaper) return { backgroundColor: 'rgba(20,20,30,0.5)', borderColor: 'rgba(255,255,255,0.18)' };
     if (theme.id === 'light') return { backgroundColor: 'rgba(255,255,255,0.88)', borderColor: 'rgba(0,0,0,0.08)' };
     if (theme.id === 'pink') return { backgroundColor: 'rgba(252,231,243,0.88)', borderColor: 'rgba(131,24,67,0.12)' };
     return { backgroundColor: 'rgba(43,45,49,0.88)', borderColor: 'rgba(255,255,255,0.08)' };
@@ -1463,14 +1516,6 @@ export default function ChatScreen() {
 
     if (isDesktop) return;
 
-    const vk = typeof navigator !== "undefined" ? (navigator as any).virtualKeyboard : null;
-    const prevOverlaysContent = vk ? Boolean(vk.overlaysContent) : false;
-    if (vk) {
-      try {
-        vk.overlaysContent = true;
-      } catch {}
-    }
-
     let settleTimer1: any = null;
     let settleTimer2: any = null;
 
@@ -1478,22 +1523,6 @@ export default function ChatScreen() {
       resetScroll();
       const docHeight = Math.round(document.documentElement.clientHeight || window.innerHeight);
 
-      // 1. Prefer Chrome VirtualKeyboard API when it reports an active keyboard rect
-      if (vk?.boundingRect && vk.boundingRect.height > 40) {
-        const kbH = Math.round(vk.boundingRect.height);
-        const inset = vk.boundingRect.y > 100
-          ? Math.max(0, docHeight - Math.round(vk.boundingRect.y))
-          : kbH;
-        setIsKeyboardOpen(true);
-        setVisualViewportHeight(null);
-        setViewportBottom(inset);
-        setTimeout(() => {
-          flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
-        }, 80);
-        return;
-      }
-
-      // 2. VisualViewport fallback (iOS Safari / browsers without VirtualKeyboard API)
       if (window.visualViewport) {
         const visualHeight = Math.ceil(window.visualViewport.height);
         const offsetTop = Math.round(window.visualViewport.offsetTop || 0);
@@ -1505,6 +1534,8 @@ export default function ChatScreen() {
 
         setIsKeyboardOpen(keyboardActive);
         setVisualViewportHeight(null);
+        // Only lift input bar manually when the browser did NOT shrink docHeight (e.g. iOS Safari).
+        // On Android Chrome with interactive-widget=resizes-content, docHeight already stops at the keyboard.
         setViewportBottom(diff > 80 ? diff : 0);
 
         if (keyboardActive) {
@@ -1530,12 +1561,8 @@ export default function ChatScreen() {
       settleTimer2 = setTimeout(handleViewport, 320);
     };
 
-    // Run initial viewport calculation
     handleViewport();
 
-    if (vk?.addEventListener) {
-      vk.addEventListener("geometrychange", scheduleSettleCheck);
-    }
     if (window.visualViewport) {
       window.visualViewport.addEventListener("resize", scheduleSettleCheck);
       window.visualViewport.addEventListener("scroll", handleViewport);
@@ -1549,12 +1576,6 @@ export default function ChatScreen() {
     return () => {
       if (settleTimer1) clearTimeout(settleTimer1);
       if (settleTimer2) clearTimeout(settleTimer2);
-      if (vk) {
-        vk.removeEventListener?.("geometrychange", scheduleSettleCheck);
-        try {
-          vk.overlaysContent = prevOverlaysContent;
-        } catch {}
-      }
       if (window.visualViewport) {
         window.visualViewport.removeEventListener("resize", scheduleSettleCheck);
         window.visualViewport.removeEventListener("scroll", handleViewport);
@@ -3467,18 +3488,34 @@ export default function ChatScreen() {
         });
       }
       if (msgs.length > 0) {
-        const { data: insertedMsgs, error: insertErr } = await supabase
+        let { data: insertedMsgs, error: insertErr } = await supabase
           .from("messages")
           .insert(msgs)
           .select("id, content, type, created_at, sender_id, reply_to_id, reply_to_content, reply_to_sender, custom_font, profiles(username, avatar_url)");
+
+        // If Supabase messages.type constraint rejects "document", fall back to type "text" (rendered as PDF/doc card by URL)
+        if (insertErr && msgs.some(m => m.type === "document")) {
+          const fallbackMsgs = msgs.map(m => m.type === "document" ? { ...m, type: "text" } : m);
+          const retry = await supabase
+            .from("messages")
+            .insert(fallbackMsgs)
+            .select("id, content, type, created_at, sender_id, reply_to_id, reply_to_content, reply_to_sender, custom_font, profiles(username, avatar_url)");
+          insertedMsgs = retry.data;
+          insertErr = retry.error;
+        }
 
         if (!insertErr && insertedMsgs && insertedMsgs.length > 0) {
           const formatted = insertedMsgs.map(formatMsg);
           setMessages(prev => {
             const existingIds = new Set(prev.map(m => m.id));
             const additions = formatted.filter(m => !existingIds.has(m.id));
-            return [...additions, ...prev];
+            const next = [...additions, ...prev];
+            saveCachedMessages(id as string, next);
+            return next;
           });
+        } else if (insertErr) {
+          console.error("Insert uploaded file message failed:", insertErr);
+          if (Platform.OS === "web") alert("Uploaded file could not be sent: " + (insertErr.message || insertErr));
         }
         setReplyingTo(null);
       }
@@ -4407,16 +4444,18 @@ export default function ChatScreen() {
                     activeOpacity={0.7}
                     accessibilityLabel="Back"
                   >
-                    <BlurView
-                      pointerEvents="none"
-                      blurTarget={chatBlurTargetRef}
-                      blurMethod="dimezisBlurView"
-                      experimentalBlurMethod="dimezisBlurView"
-                      blurReductionFactor={4}
-                      intensity={Platform.OS === "android" ? 50 : 30}
-                      tint={isAmoled || showWallpaper || (theme.id !== "light" && theme.id !== "pink") ? "dark" : "light"}
-                      style={StyleSheet.absoluteFill}
-                    />
+                    {Platform.OS !== "web" && (
+                      <BlurView
+                        pointerEvents="none"
+                        blurTarget={chatBlurTargetRef}
+                        blurMethod="dimezisBlurView"
+                        experimentalBlurMethod="dimezisBlurView"
+                        blurReductionFactor={4}
+                        intensity={Platform.OS === "android" ? 45 : 30}
+                        tint={isAmoled || showWallpaper || (theme.id !== "light" && theme.id !== "pink") ? "dark" : "light"}
+                        style={StyleSheet.absoluteFill}
+                      />
+                    )}
                     <View style={{ zIndex: 2 }} pointerEvents="none">
                       <ChevronLeft size={24} color={headerIconColor} />
                     </View>
@@ -4839,15 +4878,17 @@ export default function ChatScreen() {
                   },
                   { overflow: "hidden" },
                 ]}>
-                  <BlurView
-                    blurTarget={chatBlurTargetRef}
-                    blurMethod="dimezisBlurView"
-                    experimentalBlurMethod="dimezisBlurView"
-                    blurReductionFactor={4}
-                    intensity={Platform.OS === "android" ? 50 : 30}
-                    tint={isAmoled || showWallpaper || (theme.id !== "light" && theme.id !== "pink") ? "dark" : "light"}
-                    style={StyleSheet.absoluteFill}
-                  />
+                  {Platform.OS !== "web" && (
+                    <BlurView
+                      blurTarget={chatBlurTargetRef}
+                      blurMethod="dimezisBlurView"
+                      experimentalBlurMethod="dimezisBlurView"
+                      blurReductionFactor={4}
+                      intensity={Platform.OS === "android" ? 45 : 30}
+                      tint={isAmoled || showWallpaper || (theme.id !== "light" && theme.id !== "pink") ? "dark" : "light"}
+                      style={StyleSheet.absoluteFill}
+                    />
+                  )}
                   {!isGroup && (
                     <TouchableOpacity
                       style={[
@@ -5457,7 +5498,7 @@ export default function ChatScreen() {
               <View style={[
                 styles.replyBanner,
                 isAmoled ? { backgroundColor: 'rgba(0,0,0,0.85)', borderColor: '#222' } :
-                showWallpaper ? { backgroundColor: 'rgba(20,20,30,0.65)', borderColor: 'rgba(255,255,255,0.12)' } :
+                showWallpaper ? { backgroundColor: 'rgba(20,20,30,0.5)', borderColor: 'rgba(255,255,255,0.18)' } :
                 theme.id === 'light' ? { backgroundColor: 'rgba(255,255,255,0.88)', borderColor: 'rgba(0,0,0,0.08)' } :
                 theme.id === 'pink' ? { backgroundColor: 'rgba(252,231,243,0.88)', borderColor: 'rgba(131,24,67,0.12)' } :
                 { backgroundColor: 'rgba(43,45,49,0.88)', borderColor: 'rgba(255,255,255,0.08)' }
@@ -5485,7 +5526,7 @@ export default function ChatScreen() {
               <View style={[
                 styles.editingBanner,
                 isAmoled ? { backgroundColor: 'rgba(0,0,0,0.85)', borderColor: '#222' } :
-                showWallpaper ? { backgroundColor: 'rgba(20,20,30,0.65)', borderColor: 'rgba(255,255,255,0.12)' } :
+                showWallpaper ? { backgroundColor: 'rgba(20,20,30,0.5)', borderColor: 'rgba(255,255,255,0.18)' } :
                 theme.id === 'light' ? { backgroundColor: 'rgba(255,255,255,0.88)', borderColor: 'rgba(0,0,0,0.08)' } :
                 theme.id === 'pink' ? { backgroundColor: 'rgba(252,231,243,0.88)', borderColor: 'rgba(131,24,67,0.12)' } :
                 { backgroundColor: 'rgba(43,45,49,0.88)', borderColor: 'rgba(255,255,255,0.08)' }
@@ -7958,10 +7999,32 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
   const isShimmer = item.custom_font?.includes(":shimmer") || item.custom_font === "shimmer";
   const rawFont = item.custom_font?.replace(":shimmer", "");
   const activeFont = (rawFont && rawFont !== "system" ? rawFont : null) || chatSettings?.font_family;
-  const isLove = (item.type === "text" || !item.type) && isLoveMessage(item.text);
+
+  const isDocFallback =
+    (item.type === "text" || !item.type) &&
+    typeof item.text === "string" &&
+    /^https?:\/\/\S+(\/chat-docs\/|\.(pdf|doc|docx|xls|xlsx|txt|zip|csv)(\?.*)?$)/i.test(item.text.trim());
+
+  const isSingleEmoji = (() => {
+    if ((item.type !== "text" && item.type) || item.reply_to_id || isShimmer || isDocFallback) return false;
+    if (typeof item.text !== "string") return false;
+    const trimmed = item.text.trim();
+    if (!trimmed || trimmed.length > 16) return false;
+    const stripped = trimmed.replace(/[\uFE0E\uFE0F\u200D\u{1F3FB}-\u{1F3FF}]/gu, "");
+    if (!stripped) return false;
+    if (typeof Intl !== "undefined" && (Intl as any).Segmenter) {
+      const segs = Array.from(new (Intl as any).Segmenter(undefined, { granularity: "grapheme" }).segment(trimmed));
+      if (segs.length !== 1) return false;
+    } else if (Array.from(stripped).length > 2) {
+      return false;
+    }
+    return /\p{Extended_Pictographic}/u.test(trimmed);
+  })();
+
+  const isLove = (item.type === "text" || !item.type) && !isSingleEmoji && !isDocFallback && isLoveMessage(item.text);
 
   const isSinglePhoto = item.type === "image" && !(isAlbumLeader && albumGroup.length > 1);
-  const showBubbleTail = !groupWithPrev && item.type !== "sticker" && !isSinglePhoto;
+  const showBubbleTail = !groupWithPrev && item.type !== "sticker" && !isSinglePhoto && !isSingleEmoji;
   const effectiveRadius = radius;
   const bubbleTailPath = item.isMe
     ? "M 0 0 L 5.4 0 C 7.6 0 8.2 2.0 6.7 3.5 C 4.2 6.0 1.8 8.6 0 12 Z"
@@ -7974,12 +8037,13 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
     styles.messageBubble,
     { borderRadius: effectiveRadius, alignSelf: item.isMe ? "flex-end" : "flex-start" },
     item.isMe
-      ? { backgroundColor: (item.type === "sticker" || isSinglePhoto) ? "transparent" : (gradientEnabled ? "transparent" : sentColor) }
-      : { backgroundColor: (item.type === "sticker" || isSinglePhoto) ? "transparent" : receivedColor },
+      ? { backgroundColor: (item.type === "sticker" || isSinglePhoto || isSingleEmoji) ? "transparent" : (gradientEnabled ? "transparent" : sentColor) }
+      : { backgroundColor: (item.type === "sticker" || isSinglePhoto || isSingleEmoji) ? "transparent" : receivedColor },
     (item.type === "text" || !item.type) && item.reply_to_id && { paddingTop: 5, paddingHorizontal: 5, paddingBottom: 6 },
     isSinglePhoto && { paddingHorizontal: 0, paddingVertical: 0 },
     item.type === "video" && { paddingHorizontal: 2, paddingVertical: 2 },
     item.type === "sticker" && { paddingHorizontal: 0, paddingVertical: 0 },
+    isSingleEmoji && { paddingHorizontal: 2, paddingVertical: 2 },
     isLove && {
       backgroundColor: item.isMe ? "#f43f5e" : "#be123c",
       shadowColor: "#f43f5e",
@@ -8088,7 +8152,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
     if (item.type === "video") {
       return <VideoPlayerBubble videoUrl={item.text} isMe={item.isMe} />;
     }
-    if (item.type === "document" || item.type === "file") {
+    if (item.type === "document" || item.type === "file" || isDocFallback) {
       const rawUrl = typeof item.text === "string" ? item.text : "";
       const fileName = rawUrl.split("/").pop()?.split("?")[0] || "Document";
       const isPdf = fileName.toLowerCase().endsWith(".pdf") || rawUrl.toLowerCase().includes(".pdf");
@@ -8137,6 +8201,13 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
             </View>
           )}
         </TouchableOpacity>
+      );
+    }
+    if (isSingleEmoji) {
+      return (
+        <Text style={{ fontSize: 40, lineHeight: 46, textAlign: item.isMe ? "right" : "left" }}>
+          {String(item.text).trim()}
+        </Text>
       );
     }
     const loveTextColor = isLove ? "#ffffff" : bubbleTextColor;
@@ -8249,31 +8320,12 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
           </View>
         </View>
         {urlMatch && (
-          <TouchableOpacity
-            style={[
-              {
-                marginTop: 6,
-                padding: 8,
-                borderRadius: 10,
-                backgroundColor: isAmoled ? "rgba(255,255,255,0.08)" : (item.isMe ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.15)"),
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 8,
-              },
-              item.reply_to_id && { marginHorizontal: 6 },
-            ]}
-            onPress={() => {
-              if (Platform.OS === "web" && typeof window !== "undefined") {
-                window.open(urlMatch[0], "_blank");
-              }
-            }}
-            activeOpacity={0.8}
-          >
-            <ExternalLink size={14} color="#38bdf8" />
-            <Text style={{ color: "#38bdf8", fontSize: 12, fontWeight: "600", textDecorationLine: "underline" }} numberOfLines={1}>
-              {urlMatch[0]}
-            </Text>
-          </TouchableOpacity>
+          <LinkPreviewCard
+            url={urlMatch[0]}
+            isMe={item.isMe}
+            isAmoled={isAmoled}
+            hasReplyQuote={Boolean(item.reply_to_id)}
+          />
         )}
       </View>
     );
@@ -8488,7 +8540,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
               )}
               {renderBubbleContent()}
             </LinearGradient>
-          ) : item.isMe && gradientEnabled && item.type !== "sticker" && !isSinglePhoto ? (
+          ) : item.isMe && gradientEnabled && item.type !== "sticker" && !isSinglePhoto && !isSingleEmoji ? (
             <LinearGradient
               colors={[sentColor, gradientColor2]}
               start={{ x: 0, y: 0 }}
@@ -8536,7 +8588,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
             </View>
           )}
 
-          {item.type !== "text" && !!item.type && item.isMe && showMeta && (
+          {(item.type !== "text" || isSingleEmoji || isDocFallback) && !!item.type && item.isMe && showMeta && (
             <View style={styles.msgMeta}>
               <Text style={styles.timeText}>
                 {displayTime}
@@ -8548,7 +8600,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
               )}
             </View>
           )}
-          {item.type !== "text" && !!item.type && !item.isMe && showMeta && <Text style={[styles.timeText, { alignSelf: "flex-start", marginTop: 4 }]}>{displayTime}</Text>}
+          {(item.type !== "text" || isSingleEmoji || isDocFallback) && !!item.type && !item.isMe && showMeta && <Text style={[styles.timeText, { alignSelf: "flex-start", marginTop: 4 }]}>{displayTime}</Text>}
           
           {isHovered && (
             <MessageHoverActions

@@ -269,9 +269,15 @@ export default function Home() {
             isMe = lastMsg.sender_id === user.id;
             if (lastMsg.type === "image") lastMsgText = "📷 Photo";
             else if (lastMsg.type === "video") lastMsgText = "🎥 Video";
-            else if (lastMsg.type === "audio") lastMsgText = "🎵 Voice note";
+            else if (lastMsg.type === "audio" || lastMsg.type === "voice") lastMsgText = "🎵 Voice note";
+            else if (lastMsg.type === "sticker") lastMsgText = "🎭 Sticker";
+            else if (lastMsg.type === "document" || lastMsg.type === "file") lastMsgText = "📄 Document";
             else if (lastMsg.type === "alert" || lastMsg.content?.startsWith('{"title":'))
               lastMsgText = "🚨 Alert";
+            else if (typeof lastMsg.content === "string" && /\/chat-docs\/|\.pdf(\?|$)/i.test(lastMsg.content))
+              lastMsgText = "📄 PDF Document";
+            else if (typeof lastMsg.content === "string" && /\/stickers\/|pub-[a-z0-9]+\.r2\.dev\/.*\.(webp|json|webm|png|gif)/i.test(lastMsg.content))
+              lastMsgText = "🎭 Sticker";
             else lastMsgText = lastMsg.content;
           }
 
@@ -359,6 +365,8 @@ export default function Home() {
               ? "🎤 Voice message"
               : newMsg.type === "sticker"
               ? "🎭 Sticker"
+              : (newMsg.type === "document" || newMsg.type === "file")
+              ? "📄 Document"
               : newMsg.content || "New message";
 
           setChats(() => {
