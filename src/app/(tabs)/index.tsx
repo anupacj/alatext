@@ -4,7 +4,7 @@ import {
   SafeAreaView, Platform, ActivityIndicator, Modal, TextInput, ScrollView,
   useWindowDimensions, Pressable, AppState,
 } from "react-native";
-import { useRouter, useLocalSearchParams } from "expo-router";
+import { useRouter, useLocalSearchParams, useFocusEffect } from "expo-router";
 import {
   User, Search, MessageSquare, Plus, Users, X, Check, Settings,
   Maximize2, Minimize2, Lock, RotateCcw, Phone, PhoneIncoming,
@@ -24,6 +24,7 @@ import {
   prewarmChatsListCache,
   saveCachedChats,
   updateChatInCachedList,
+  clearChatUnreadInCache,
   addMessageToLocalCache,
   syncPendingPushMessagesFromIDB,
 } from "../../lib/chatCache";
@@ -369,14 +370,18 @@ export default function Home() {
               ? "📄 Document"
               : newMsg.content || "New message";
 
-          setChats(() => {
-            return updateChatInCachedList(
+          setChats((prev) => {
+            const updated = updateChatInCachedList(
               user.id,
               newMsg.chat_id,
               textPreview,
               new Date(newMsg.created_at).getTime(),
-              !isFromMe
+              !isFromMe,
+              isFromMe
             );
+            return updated.length > 0
+              ? updated.map((c: any) => (c.id === newMsg.chat_id ? { ...c, isMe: isFromMe } : c))
+              : prev.map((c: any) => (c.id === newMsg.chat_id ? { ...c, isMe: isFromMe } : c));
           });
 
           // Pre-cache into message cache so tapping that chat opens with zero loading time
@@ -427,6 +432,22 @@ export default function Home() {
       channel.unsubscribe();
     };
   }, [user, fetchChats]);
+
+  const lastFocusFetchRef = useRef<number>(0);
+  const didMountFocusRef = useRef<boolean>(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (!didMountFocusRef.current) {
+        didMountFocusRef.current = true;
+        lastFocusFetchRef.current = Date.now();
+        return;
+      }
+      const now = Date.now();
+      if (now - lastFocusFetchRef.current < 1500) return;
+      lastFocusFetchRef.current = now;
+      fetchChats();
+    }, [fetchChats])
+  );
 
   // Listen to Service Worker background push messages & notification clicks
   useEffect(() => {
@@ -977,6 +998,12 @@ export default function Home() {
                       activeOpacity={0.75}
                       onPress={() => {
                         tryEnterFullscreen();
+                        setChats((prev: any[]) =>
+                          prev.map((c: any) => (c.id === item.id ? { ...c, unread: 0, unreadCount: 0 } : c))
+                        );
+                        if (user?.id) {
+                          clearChatUnreadInCache(user.id, item.id).catch(() => {});
+                        }
                         router.push({
                           pathname: "/chat",
                           params: { id: item.id, name: item.name, isGroup: item.isGroup ? "true" : "false" },
@@ -1009,7 +1036,7 @@ export default function Home() {
                         <View style={webStyles.chatBottomLine}>
                           <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 4 }}>
                             {item.isMe && (
-                              <CheckCheck size={14} color="#38bdf8" />
+                              <CheckCheck size={14} color={item.isRead === true ? "#38bdf8" : "#94a3b8"} />
                             )}
                             <Text
                               style={[

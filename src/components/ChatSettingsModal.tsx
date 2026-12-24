@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { View, Text, StyleSheet, Modal, TouchableOpacity, ActivityIndicator, Image, ScrollView, Platform, TextInput, useWindowDimensions } from "react-native";
+import { View, Text, StyleSheet, Modal, TouchableOpacity, ActivityIndicator, Image, ScrollView, Platform, TextInput, useWindowDimensions, Alert } from "react-native";
 import Slider from "@react-native-community/slider";
 import * as ImagePicker from "expo-image-picker";
 import {
@@ -1168,6 +1168,14 @@ export default function ChatSettingsModal({
             updated_at: new Date().toISOString(),
           });
         }
+        await supabase.from("app_settings").upsert({
+          key: `bubble_shape_chat_${chatId}_user_${userId}`,
+          value: {
+            shape: bubbleShape,
+            updatedAt: nowTs,
+          },
+          updated_at: new Date().toISOString(),
+        });
       } catch (e) {}
 
       // Persist full deck and notify partner in real-time
@@ -1186,11 +1194,21 @@ export default function ChatSettingsModal({
         if (error) {
           console.warn("Retrying chat_participants update without optional columns:", error);
           const { send_button_emoji, anniversary_date, partner_nickname, custom_avatar_url, wallpaper_deck, screen_dim, ...restUpdates } = updates;
-          await supabase
+          const retryPayload = { ...restUpdates, bubble_shape: bubbleShape };
+          const { error: retryError } = await supabase
             .from("chat_participants")
-            .update(restUpdates)
+            .update(retryPayload)
             .eq("chat_id", chatId)
             .eq("user_id", userId);
+          if (retryError) {
+            console.warn("saveSettings retry failed", retryError);
+            if (Platform.OS === "web") {
+              alert(`Save failed: ${retryError.message}`);
+            } else {
+              Alert.alert("Save failed", retryError.message);
+            }
+            return;
+          }
         }
       } catch (e) {
         console.error("Supabase update error:", e);

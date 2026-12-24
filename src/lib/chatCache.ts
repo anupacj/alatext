@@ -156,10 +156,18 @@ export function saveCachedChats(userId: string, chats: any[]): void {
 /**
  * Updates a single chat entry's preview, timestamp, and unread count in the cached chats list
  */
-export function updateChatInCachedList(userId: string, chatId: string, lastMsgText: string, timestamp: number, bumpUnread = false): any[] {
+export function updateChatInCachedList(
+  userId: string,
+  chatId: string,
+  lastMsgText: string,
+  timestamp: number,
+  bumpUnread = false,
+  isMe?: boolean
+): any[] {
   if (!userId || !chatId) return chatsListCache || [];
   const list = chatsListCache || getInitialCachedChats(userId);
   const index = list.findIndex((c) => c.id === chatId);
+  const nextIsMe = isMe !== undefined ? isMe : !bumpUnread;
   let updatedList: any[];
 
   if (index >= 0) {
@@ -174,6 +182,7 @@ export function updateChatInCachedList(userId: string, chatId: string, lastMsgTe
       timestamp: ts,
       unread: nextUnread,
       unreadCount: nextUnread,
+      isMe: nextIsMe,
     };
     // Move to top
     updatedList = [updatedChat, ...list.slice(0, index), ...list.slice(index + 1)];
@@ -183,6 +192,34 @@ export function updateChatInCachedList(userId: string, chatId: string, lastMsgTe
 
   saveCachedChats(userId, updatedList);
   return updatedList;
+}
+
+/**
+ * Clears unread count for a single chat in the cached chats list and AsyncStorage
+ */
+export async function clearChatUnreadInCache(userId: string, chatId: string): Promise<void> {
+  if (!userId || !chatId) return;
+  const cacheKey = `user_${userId}_chats`;
+  try {
+    let list = chatsListCache || getInitialCachedChats(userId);
+    if (!list || list.length === 0) {
+      const raw = await AsyncStorage.getItem(cacheKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) list = parsed;
+      }
+    }
+    if (!Array.isArray(list) || list.length === 0) return;
+    const updated = list.map((c) =>
+      c.id === chatId ? { ...c, unread: 0, unreadCount: 0 } : c
+    );
+    chatsListCache = updated;
+    const json = JSON.stringify(updated);
+    setWebStorage(cacheKey, json);
+    await AsyncStorage.setItem(cacheKey, json);
+  } catch (e) {
+    console.error("clearChatUnreadInCache error:", e);
+  }
 }
 
 /**

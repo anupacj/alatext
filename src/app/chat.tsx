@@ -2031,6 +2031,16 @@ export default function ChatScreen() {
 
       const { data: mySettings } = await supabase.from("chat_participants").select("*").eq("chat_id", id).eq("user_id", user.id).single();
       const mergedSettings = { ...initialSettings, ...(mySettings || {}) };
+      const validBubbleShapes = ["round", "soft", "sharp"];
+      const appSettingsBubbleShape = mySettings?.app_settings?.bubble_shape;
+      if (validBubbleShapes.includes(appSettingsBubbleShape)) {
+        mergedSettings.bubble_shape = appSettingsBubbleShape;
+      } else if (validBubbleShapes.includes(mySettings?.bubble_shape)) {
+        mergedSettings.bubble_shape = mySettings.bubble_shape;
+      } else if (validBubbleShapes.includes(initialSettings?.bubble_shape)) {
+        mergedSettings.bubble_shape = initialSettings.bubble_shape;
+      }
+
       if (!mySettings?.send_button_emoji && initialSettings?.send_button_emoji) {
         mergedSettings.send_button_emoji = initialSettings.send_button_emoji;
       }
@@ -2119,10 +2129,11 @@ export default function ChatScreen() {
         const sharedKey = `sticker_size_chat_${id}_shared`;
         const bUserKey = `bubble_scale_chat_${id}_user_${user.id}`;
         const bSharedKey = `bubble_scale_chat_${id}_shared`;
+        const bShapeKey = `bubble_shape_chat_${id}_user_${user.id}`;
         const { data: scaleRows } = await supabase
           .from("app_settings")
           .select("key, value")
-          .in("key", [userKey, sharedKey, bUserKey, bSharedKey]);
+          .in("key", [userKey, sharedKey, bUserKey, bSharedKey, bShapeKey]);
         const userRow = scaleRows?.find((r: any) => r.key === userKey)?.value;
         const sharedRow = scaleRows?.find((r: any) => r.key === sharedKey)?.value;
         if (sharedRow?.size && (!userRow || (sharedRow.updatedAt || 0) >= (userRow.updatedAt || 0))) {
@@ -2143,6 +2154,11 @@ export default function ChatScreen() {
         }
         if (bUserRow?.syncPartner !== undefined) {
           mergedSettings.bubble_scale_sync_partner = !!bUserRow.syncPartner;
+        }
+
+        const bShapeRow = scaleRows?.find((r: any) => r.key === bShapeKey)?.value;
+        if (bShapeRow?.shape && validBubbleShapes.includes(bShapeRow.shape)) {
+          mergedSettings.bubble_shape = bShapeRow.shape;
         }
       } catch (e) {}
 
@@ -2937,15 +2953,44 @@ export default function ChatScreen() {
 
   useEffect(() => {
     if (messages.length === 0 || !id || !user) return;
-    const readIso = new Date().toISOString();
-    supabase.from("chat_participants").update({ last_read_at: readIso }).eq("chat_id", id).eq("user_id", user.id).then();
-    if (typingChannelRef.current) {
-      typingChannelRef.current.send({
-        type: "broadcast",
-        event: "read_receipt",
-        payload: { reader_id: user.id, last_read_at: readIso },
-      });
+    let isActive = true;
+
+    const sendReadReceipt = () => {
+      if (!isActive) return;
+      if (AppState.currentState && AppState.currentState !== "active") return;
+      if (Platform.OS === "web" && typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      const readIso = new Date().toISOString();
+      supabase.from("chat_participants").update({ last_read_at: readIso }).eq("chat_id", id).eq("user_id", user.id).then();
+      if (typingChannelRef.current) {
+        typingChannelRef.current.send({
+          type: "broadcast",
+          event: "read_receipt",
+          payload: { reader_id: user.id, last_read_at: readIso },
+        });
+      }
+    };
+
+    sendReadReceipt();
+
+    const handleVisibilityChange = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        sendReadReceipt();
+      }
+    };
+    if (Platform.OS === "web" && typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibilityChange);
     }
+    const appStateSub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") sendReadReceipt();
+    });
+
+    return () => {
+      isActive = false;
+      if (Platform.OS === "web" && typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+      }
+      appStateSub.remove();
+    };
   }, [id, user?.id, messages.length]);
 
 
