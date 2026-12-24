@@ -59,6 +59,7 @@ import { LottieSticker } from "../components/LottieSticker";
 import { supabase } from "../lib/supabase";
 import { uploadImageToR2, uploadChatImageToR2, uploadAudioToR2, uploadVideoToR2, uploadBlobToR2, getWebCompatibleImageUrl } from "../lib/r2";
 import { isHeicOrHeif, convertHeicToJpegWeb, compressImageWeb } from "../lib/webMediaProcessor";
+import { compressImageFileWeb } from "../lib/webImageCompress";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { isFeatureEnabled, UserProfile } from "../lib/features";
@@ -3553,6 +3554,9 @@ export default function ChatScreen() {
           try {
             file = (await convertHeicToJpegWeb(file)) as any;
           } catch (e) {}
+        }
+        if (Platform.OS === "web") {
+          file = (await compressImageFileWeb(file as File)) as any;
         }
         const fileName = (file as any).name || "";
         const isVideo = file.type?.startsWith("video");
@@ -7578,14 +7582,14 @@ const MediaAlbumGrid = React.memo(({ items, setImageViewerUrl }: { items: any[];
     return (
       <View style={{ flexDirection: "row", gap: 2, borderRadius: 12, overflow: "hidden", maxWidth: 274, height: 274 }}>
         <TouchableOpacity onPress={() => setImageViewerUrl(items[0].text, allUrls, 0)} style={{ width: 136, height: 274 }} activeOpacity={0.85}>
-          <Image source={{ uri: items[0].text }} style={{ width: "100%", height: "100%", resizeMode: "cover" }} />
+          <Image source={{ uri: Platform.OS === "web" ? getWebCompatibleImageUrl(items[0].text) : items[0].text }} style={{ width: "100%", height: "100%", resizeMode: "cover" }} />
         </TouchableOpacity>
         <View style={{ width: 136, height: 274, gap: 2 }}>
           <TouchableOpacity onPress={() => setImageViewerUrl(items[1].text, allUrls, 1)} style={{ width: 136, height: 136 }} activeOpacity={0.85}>
-            <Image source={{ uri: items[1].text }} style={{ width: "100%", height: "100%", resizeMode: "cover" }} />
+            <Image source={{ uri: Platform.OS === "web" ? getWebCompatibleImageUrl(items[1].text) : items[1].text }} style={{ width: "100%", height: "100%", resizeMode: "cover" }} />
           </TouchableOpacity>
           <TouchableOpacity onPress={() => setImageViewerUrl(items[2].text, allUrls, 2)} style={{ width: 136, height: 136 }} activeOpacity={0.85}>
-            <Image source={{ uri: items[2].text }} style={{ width: "100%", height: "100%", resizeMode: "cover" }} />
+            <Image source={{ uri: Platform.OS === "web" ? getWebCompatibleImageUrl(items[2].text) : items[2].text }} style={{ width: "100%", height: "100%", resizeMode: "cover" }} />
           </TouchableOpacity>
         </View>
       </View>
@@ -7606,7 +7610,7 @@ const MediaAlbumGrid = React.memo(({ items, setImageViewerUrl }: { items: any[];
             style={{ width: 136, height: 136, position: "relative" }}
             activeOpacity={0.85}
           >
-            <Image source={{ uri: item.text }} style={{ width: "100%", height: "100%", resizeMode: "cover" }} />
+            <Image source={{ uri: Platform.OS === "web" ? getWebCompatibleImageUrl(item.text) : item.text }} style={{ width: "100%", height: "100%", resizeMode: "cover" }} />
             {isFourth && (
               <View style={{
                 position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
