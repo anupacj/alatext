@@ -5,7 +5,7 @@ import {
   LayoutAnimation, UIManager, Modal, ActivityIndicator, PanResponder, Vibration,
   Animated as RNAnimated, Easing, Dimensions, useWindowDimensions, Keyboard, AppState,
 } from "react-native";
-import Animated, { useSharedValue, useAnimatedStyle, useAnimatedProps, withSpring, withDelay, withTiming, withSequence, LinearTransition, interpolate } from "react-native-reanimated";
+import Animated, { useSharedValue, useAnimatedStyle, useAnimatedProps, withSpring, withDelay, withTiming, withSequence, LinearTransition, interpolate, Extrapolation, Easing as ReanimatedEasing } from "react-native-reanimated";
 import Svg, { Circle, Path, Defs, ClipPath, Image as SvgImage } from "react-native-svg";
 import { LinearGradient } from "expo-linear-gradient";
 
@@ -545,20 +545,20 @@ export default function ChatScreen() {
     const f = morphFromRect.value;
     const t = morphToRect.value;
     return {
-      left: interpolate(p, [0, 1], [f.x, t.x]),
-      top: interpolate(p, [0, 1], [f.y, t.y]),
-      width: interpolate(p, [0, 1], [f.w, t.w]),
-      height: interpolate(p, [0, 1], [f.h, t.h]),
-      borderRadius: interpolate(p, [0, 1], [PILL_CORNER_RADIUS, morphToRadius.value]),
+      left: interpolate(p, [0, 1], [f.x, t.x], Extrapolation.CLAMP),
+      top: interpolate(p, [0, 1], [f.y, t.y], Extrapolation.CLAMP),
+      width: interpolate(p, [0, 1], [f.w, t.w], Extrapolation.CLAMP),
+      height: interpolate(p, [0, 1], [f.h, t.h], Extrapolation.CLAMP),
+      borderRadius: interpolate(p, [0, 1], [PILL_CORNER_RADIUS, morphToRadius.value], Extrapolation.CLAMP),
     };
   });
 
   const morphGhostLayerStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(morphProgress.value, [0, 0.42], [1, 0]),
+    opacity: interpolate(morphProgress.value, [0, 0.38], [1, 0], Extrapolation.CLAMP),
   }));
 
   const morphBubbleLayerStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(morphProgress.value, [0.18, 0.72], [0, 1]),
+    opacity: interpolate(morphProgress.value, [0.16, 0.68], [0, 1], Extrapolation.CLAMP),
   }));
 
   const [typingUsername, setTypingUsername] = useState<string | null>(null);
@@ -2867,7 +2867,7 @@ export default function ChatScreen() {
               // Hard safety net: never leave the real message bubble hidden
               morphSafetyTimerRef.current = setTimeout(() => {
                 cancelMorph();
-              }, 680);
+              }, 560);
 
               const measureAndLaunch = (attempt = 0) => {
                 if (!isMounted || typeof document === "undefined") {
@@ -2879,17 +2879,27 @@ export default function ChatScreen() {
                 if (stageEl && bubbleEl) {
                   const sr = stageEl.getBoundingClientRect();
                   const br = bubbleEl.getBoundingClientRect();
+                  // Subtract any active translateY still on the typing-lift wrapper so toY is always the exact resting coordinate
+                  let listOffsetY = 0;
+                  const listEl = document.querySelector('[data-typing-list="true"]') as HTMLElement | null;
+                  if (listEl && typeof DOMMatrixReadOnly !== "undefined") {
+                    const tr = window.getComputedStyle(listEl).transform;
+                    if (tr && tr !== "none") {
+                      listOffsetY = new DOMMatrixReadOnly(tr).m42 || 0;
+                    }
+                  }
                   if (br.width > 4 && br.height > 4) {
-                    morphToRect.value = {
-                      x: br.left - sr.left,
-                      y: br.top - sr.top,
-                      w: br.width,
-                      h: br.height,
-                    };
-                    morphProgress.value = withSpring(1, {
-                      damping: 20,
-                      stiffness: 210,
-                      mass: 0.72,
+                    const toX = br.left - sr.left;
+                    const toY = br.top - sr.top - listOffsetY;
+                    const toW = br.width;
+                    const toH = br.height;
+                    morphToRect.value = { x: toX, y: toY, w: toW, h: toH };
+                    setMorphState((prev) =>
+                      prev && prev.msgId === nm.id ? { ...prev, toX, toY, toW, toH } : prev
+                    );
+                    morphProgress.value = withTiming(1, {
+                      duration: 280,
+                      easing: ReanimatedEasing.bezier(0.22, 1, 0.36, 1),
                     });
                     morphFinishTimerRef.current = setTimeout(() => {
                       setMorphHiddenMsgId(null);
@@ -2901,7 +2911,7 @@ export default function ChatScreen() {
                           morphSafetyTimerRef.current = null;
                         }
                       });
-                    }, 360);
+                    }, 295);
                     return;
                   }
                 }
@@ -5193,23 +5203,25 @@ export default function ChatScreen() {
               position: "absolute",
               zIndex: 95,
               overflow: "hidden",
-              borderWidth: 1,
-              borderColor: morphState.fromBorder,
-              backgroundColor: morphState.fromBg,
+              backgroundColor: "transparent",
               shadowColor: "#000",
               shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.16,
+              shadowOpacity: 0.14,
               shadowRadius: 4,
               elevation: 4,
             },
             morphBoxAnimatedStyle,
           ]}
         >
-          {/* Fading-out ghost preview content */}
+          {/* Fading-out ghost preview surface & content (fixed at fromW so text never squishes) */}
           <Animated.View
             style={[
               StyleSheet.absoluteFill,
               {
+                backgroundColor: morphState.fromBg,
+                borderWidth: 1,
+                borderColor: morphState.fromBorder,
+                borderRadius: PILL_CORNER_RADIUS,
                 paddingVertical: 5,
                 paddingHorizontal: 13,
                 justifyContent: "center",
@@ -5218,7 +5230,7 @@ export default function ChatScreen() {
               morphGhostLayerStyle,
             ]}
           >
-            <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
+            <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, width: Math.max(40, morphState.fromW - 28) }}>
               <View style={{ paddingTop: 1.5, flexShrink: 0 }}>
                 <Ghost size={13} color={morphState.accentColor} />
               </View>
@@ -5240,7 +5252,7 @@ export default function ChatScreen() {
             </View>
           </Animated.View>
 
-          {/* Fading-in incoming message bubble surface & text */}
+          {/* Fading-in incoming message bubble surface & text (fixed at toW so text never squishes) */}
           <Animated.View
             style={[
               StyleSheet.absoluteFill,
@@ -5257,7 +5269,10 @@ export default function ChatScreen() {
             <Text
               style={[
                 styles.messageText,
-                { color: morphState.msgTextColor },
+                {
+                  color: morphState.msgTextColor,
+                  width: Math.max(24, morphState.toW - 22),
+                },
                 morphState.fontFamily ? { fontFamily: morphState.fontFamily } : {},
               ]}
             >
@@ -6311,7 +6326,11 @@ export default function ChatScreen() {
             </Text>
           </View>
         ) : (
-          <Animated.View style={[{ flex: 1 }, typingListAnimatedStyle]}>
+          <Animated.View
+            dataSet={{ typingList: "true" }}
+            {...({ "data-typing-list": "true" } as any)}
+            style={[{ flex: 1 }, typingListAnimatedStyle]}
+          >
           <FlatList
             ref={flatListRef}
             data={messages}
