@@ -293,6 +293,7 @@ export default function ChatScreen() {
   const typingHideTimerRef = useRef<any>(null);
   const ghostScrollRef = useRef<ScrollView>(null);
   const typingMeasuredRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
+  const typingContainerWidthRef = useRef<number>(0);
   const [ghostInnerWidth, setGhostInnerWidth] = useState<number>(0);
 
   const typingLift = useSharedValue(0);
@@ -365,9 +366,11 @@ export default function ChatScreen() {
   }, [isTyping, typingBannerHeight, replyingTo, replyBannerHeight]);
 
   const handleTypingBannerMeasure = useCallback((e: any) => {
-    const rawW = Math.ceil(e.nativeEvent.layout.width) + 2;
+    const measuredW = Math.ceil(e.nativeEvent.layout.width);
     const rawH = Math.ceil(e.nativeEvent.layout.height);
-    if (rawW <= 2 || rawH <= 0) return;
+    if (measuredW <= 0 || rawH <= 0) return;
+    const maxW = typingContainerWidthRef.current > 0 ? typingContainerWidthRef.current : 0;
+    const rawW = maxW > 0 ? Math.min(measuredW + 6, maxW) : measuredW + 6;
     const clampedH = Math.min(rawH, GHOST_MAX_HEIGHT);
     const prev = typingMeasuredRef.current;
     if (Math.abs(prev.w - rawW) < 1 && Math.abs(prev.h - clampedH) < 1) return;
@@ -5962,8 +5965,14 @@ export default function ChatScreen() {
                 { backgroundColor: 'rgba(43,45,49,0.88)', borderColor: 'rgba(255,255,255,0.08)' };
               const padStyle = ghostText ? { paddingVertical: 8, paddingHorizontal: 14 } : { paddingVertical: 7, paddingHorizontal: 16 };
               return (
-                <View style={{ position: "relative", alignSelf: "flex-start", maxWidth: "100%" }}>
-                  {/* Hidden natural-size measurer so visible pill springs smoothly per letter/line */}
+                <View
+                  onLayout={(e) => {
+                    const cw = Math.floor(e.nativeEvent.layout.width);
+                    if (cw > 0) typingContainerWidthRef.current = cw;
+                  }}
+                  style={{ position: "relative", alignSelf: "stretch", marginHorizontal: 4, alignItems: "flex-start" }}
+                >
+                  {/* Hidden natural-size measurer against full container width (never shrinks to animated pill width) */}
                   <View
                     pointerEvents="none"
                     onLayout={handleTypingBannerMeasure}
@@ -5975,6 +5984,8 @@ export default function ChatScreen() {
                         top: 0,
                         left: 0,
                         opacity: 0,
+                        marginLeft: 0,
+                        marginBottom: 0,
                         maxWidth: "100%",
                         zIndex: -1,
                       },
@@ -6007,6 +6018,7 @@ export default function ChatScreen() {
                       padStyle,
                       {
                         borderRadius: PILL_CORNER_RADIUS,
+                        marginLeft: 0,
                         overflow: "hidden",
                         maxHeight: GHOST_MAX_HEIGHT,
                         maxWidth: "100%",
