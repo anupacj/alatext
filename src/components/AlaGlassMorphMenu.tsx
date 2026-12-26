@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -8,14 +8,16 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-  withTiming,
-} from "react-native-reanimated";
 import { MoreVertical } from "lucide-react-native";
+import {
+  MENU_PHYSICS,
+  MENU_SPRINGS,
+  clamp01,
+  lerp,
+  smoothRange,
+  stepSpring,
+  type SpringState,
+} from "../lib/liquidGlassMenuPhysics";
 
 export type AlaGlassMenuItem = {
   id: string;
@@ -32,23 +34,23 @@ export type AlaGlassMorphMenuProps = {
   onClose: () => void;
   items: AlaGlassMenuItem[];
   isDark?: boolean;
-  /** Origin button dimensions so the glass morphs directly out of the 3-dot pill. */
   buttonSize?: number;
   menuWidth?: number;
-  /** Distance from top/right edges of the positioning parent. */
   top?: number;
   right?: number;
-  /** Optional trigger icon shown faintly as the glass grows/collapses. */
   showMorphIcon?: boolean;
   iconColor?: string;
   style?: ViewStyle;
 };
 
 /**
- * Apple iOS 26 Liquid Glass Morphing Menu.
- * The circular 3-dot button's glass physically grows outward from its exact top-right corner
- * into the full rounded menu with bouncy liquid spring physics, while items rise softly out of
- * blur in a delicate stagger. Closing collapses the glass seamlessly back into the circle.
+ * Apple iOS 26 / bilalgursen/liquid-glass Menu using the EXACT `MENU` multi-spring physics
+ * from `engine.ts` (Glass HQ's liquid-glass 0.0.2):
+ * - Separate `reach` / `size` vertical and horizontal springs (leading edge overshoots and settles)
+ * - Pill corners hold until pace 0.55, easing to 24px by 0.85
+ * - Trigger icon fades with 3px blur between 0.01–0.12
+ * - Content emerges from 8px blur & 1.22x zoom (0.30–0.70 opacity, 0.45–1.00 zoom)
+ * - Close fades content in 120ms and collapses glass smoothly in ~0.42s
  */
 export default function AlaGlassMorphMenu({
   open,
@@ -59,63 +61,160 @@ export default function AlaGlassMorphMenu({
   menuWidth = 248,
   top = 0,
   right = 10,
-  showMorphIcon = true,
+  showMorphIcon = false,
   iconColor = "#ffffff",
   style,
 }: AlaGlassMorphMenuProps) {
   const [mounted, setMounted] = useState(open);
-  const [measuredH, setMeasuredH] = useState(Math.max(120, items.length * 46 + 16));
+  const [measuredH, setMeasuredH] = useState(Math.max(140, items.length * 46 + 16));
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
-  const progress = useSharedValue(open ? 1 : 0);
+  const panelRef = useRef<any>(null);
+  const contentRef = useRef<any>(null);
+  const ghostRef = useRef<any>(null);
+  const measuredHRef = useRef(measuredH);
+  measuredHRef.current = measuredH;
+
+  const springsRef = useRef<{
+    pace: SpringState;
+    h: SpringState;
+    w: SpringState;
+    offsetY: SpringState;
+    offsetX: SpringState;
+    rafId: number;
+    lastT: number;
+    closeStartT: number;
+    wasOpen: boolean;
+  }>({
+    pace: { x: 0, v: 0 },
+    h: { x: buttonSize, v: 0 },
+    w: { x: buttonSize, v: 0 },
+    offsetY: { x: 0, v: 0 },
+    offsetX: { x: 0, v: 0 },
+    rafId: 0,
+    lastT: 0,
+    closeStartT: 0,
+    wasOpen: false,
+  });
 
   useEffect(() => {
     if (open) {
       setMounted(true);
-      progress.value = withSpring(1, {
-        damping: 18,
-        stiffness: 265,
-        mass: 0.78,
-      });
-    } else if (mounted) {
-      progress.value = withTiming(0, {
-        duration: 210,
-        easing: Easing.bezier(0.32, 0, 0.25, 1),
-      });
-      const timer = setTimeout(() => setMounted(false), 230);
-      return () => clearTimeout(timer);
     }
-  }, [open, mounted, progress]);
+  }, [open]);
 
-  const panelAnimatedStyle = useAnimatedStyle(() => {
-    const p = progress.value;
-    const clampedP = Math.max(0, Math.min(1.12, p));
-    const w = buttonSize + (menuWidth - buttonSize) * clampedP;
-    const h = buttonSize + (measuredH - buttonSize) * clampedP;
-    const r = Math.max(22, Math.min(buttonSize * 0.5, 24) + (24 - buttonSize * 0.5) * Math.min(1, p));
-    return {
-      width: Math.max(buttonSize, w),
-      height: Math.max(buttonSize, h),
-      borderRadius: r,
-      opacity: Math.min(1, Math.max(0, p * 2.4)),
-    };
-  }, [buttonSize, menuWidth, measuredH]);
+  useEffect(() => {
+    if (!mounted) return;
+    const st = springsRef.current;
 
-  const contentAnimatedStyle = useAnimatedStyle(() => {
-    const p = progress.value;
-    return {
-      opacity: Math.max(0, Math.min(1, (p - 0.16) / 0.55)),
-      transform: [{ translateY: (1 - Math.min(1, p)) * -6 }],
-    };
-  });
+    if (Platform.OS !== "web") {
+      if (!open) setMounted(false);
+      return;
+    }
 
-  const triggerGhostStyle = useAnimatedStyle(() => {
-    const p = progress.value;
-    return {
-      opacity: Math.max(0, 1 - p * 3.2),
-      transform: [{ scale: 1 - Math.min(1, p) * 0.45 }],
+    if (open && !st.wasOpen) {
+      st.wasOpen = true;
+      st.closeStartT = 0;
+      st.pace = { x: 0, v: 0 };
+      st.w = { x: buttonSize, v: 0 };
+      st.h = { x: buttonSize, v: 0 };
+      st.offsetX = { x: 0, v: 0 };
+      st.offsetY = { x: 0, v: 0 };
+    } else if (!open && st.wasOpen) {
+      st.wasOpen = false;
+      st.closeStartT = performance.now();
+    }
+
+    if (st.rafId) cancelAnimationFrame(st.rafId);
+    st.lastT = performance.now();
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.032, Math.max(0.001, (now - st.lastT) / 1000));
+      st.lastT = now;
+      const targetH = measuredHRef.current;
+
+      if (open) {
+        stepSpring(st.pace, 1, MENU_SPRINGS.openPace, dt);
+        stepSpring(st.h, targetH, MENU_SPRINGS.size, dt);
+        stepSpring(st.w, menuWidth, MENU_SPRINGS.sizeAcross, dt);
+        // Subtle throw overshoot of the leading edges matching MENU.reach & MENU.reachAcross
+        stepSpring(st.offsetY, 1, MENU_SPRINGS.reach, dt);
+        stepSpring(st.offsetX, 1, MENU_SPRINGS.reachAcross, dt);
+      } else {
+        stepSpring(st.pace, 0, MENU_SPRINGS.closePace, dt);
+        stepSpring(st.h, buttonSize, MENU_SPRINGS.closePace, dt);
+        stepSpring(st.w, buttonSize, MENU_SPRINGS.closePace, dt);
+        stepSpring(st.offsetY, 0, MENU_SPRINGS.closePace, dt);
+        stepSpring(st.offsetX, 0, MENU_SPRINGS.closePace, dt);
+      }
+
+      const p = st.pace.x;
+      const throwY = open ? (st.offsetY.x - 1) * 14 : 0;
+      const throwX = open ? (st.offsetX.x - 1) * 8 : 0;
+      const curW = Math.max(buttonSize * 0.9, st.w.x + Math.max(0, throwX));
+      const curH = Math.max(buttonSize * 0.9, st.h.x + Math.max(0, throwY));
+
+      // Keep corners pill-round until pace reaches roundFrom (0.55), then ease to 24px by 0.85
+      const roundT = smoothRange(p, MENU_PHYSICS.roundFrom, MENU_PHYSICS.roundUntil);
+      const pillRadius = Math.min(curW, curH) * MENU_PHYSICS.round;
+      const curR = lerp(pillRadius, 24, roundT);
+
+      const panelNode = panelRef.current as HTMLElement | null;
+      if (panelNode?.style) {
+        panelNode.style.width = `${curW.toFixed(1)}px`;
+        panelNode.style.height = `${curH.toFixed(1)}px`;
+        panelNode.style.borderRadius = `${curR.toFixed(1)}px`;
+        panelNode.style.opacity = `${clamp01(p * 3.8).toFixed(3)}`;
+      }
+
+      const ghostNode = ghostRef.current as HTMLElement | null;
+      if (ghostNode?.style) {
+        const labelGone = smoothRange(p, MENU_PHYSICS.labelFrom, MENU_PHYSICS.labelTo);
+        ghostNode.style.opacity = `${(1 - labelGone).toFixed(3)}`;
+        ghostNode.style.filter = `blur(${(labelGone * MENU_PHYSICS.labelBlur).toFixed(2)}px)`;
+        ghostNode.style.transform = `scale(${(1 - labelGone * 0.35).toFixed(3)})`;
+      }
+
+      const contentNode = contentRef.current as HTMLElement | null;
+      if (contentNode?.style) {
+        if (open) {
+          const op = smoothRange(p, MENU_PHYSICS.contentFrom, MENU_PHYSICS.contentTo);
+          const zoomT = smoothRange(p, MENU_PHYSICS.contentZoomFrom, 1);
+          const zoom = 1 + MENU_PHYSICS.contentZoom * (1 - zoomT);
+          const blurPx = MENU_PHYSICS.contentBlur * (1 - op);
+          contentNode.style.opacity = `${op.toFixed(3)}`;
+          contentNode.style.filter = blurPx > 0.1 ? `blur(${blurPx.toFixed(2)}px)` : "none";
+          contentNode.style.transform = `scale(${zoom.toFixed(3)})`;
+          contentNode.style.transformOrigin = "top right";
+        } else {
+          const elapsed = (now - st.closeStartT) / 1000;
+          const fadeOut = 1 - clamp01(elapsed / MENU_PHYSICS.closeFade);
+          contentNode.style.opacity = `${fadeOut.toFixed(3)}`;
+          contentNode.style.filter = fadeOut < 0.99 ? `blur(${((1 - fadeOut) * 6).toFixed(2)}px)` : "none";
+        }
+      }
+
+      const settled = open
+        ? Math.abs(1 - p) < 0.002 &&
+          Math.abs(st.pace.v) < 0.01 &&
+          Math.abs(targetH - st.h.x) < 0.4 &&
+          Math.abs(menuWidth - st.w.x) < 0.4 &&
+          Math.abs(1 - st.offsetY.x) < 0.005
+        : p < 0.008 && Math.abs(st.h.x - buttonSize) < 0.8 && Math.abs(st.w.x - buttonSize) < 0.8;
+
+      if (!settled) {
+        st.rafId = requestAnimationFrame(tick);
+      } else {
+        st.rafId = 0;
+        if (!open) setMounted(false);
+      }
     };
-  });
+
+    st.rafId = requestAnimationFrame(tick);
+    return () => {
+      if (st.rafId) cancelAnimationFrame(st.rafId);
+    };
+  }, [open, mounted, buttonSize, menuWidth]);
 
   if (!mounted) return null;
 
@@ -133,7 +232,7 @@ export default function AlaGlassMorphMenu({
         onPress={onClose}
       />
 
-      {/* Hidden natural-height measurer so the glass morphs to the EXACT menu height */}
+      {/* Hidden natural-height measurer */}
       <View
         pointerEvents="none"
         onLayout={(e) => {
@@ -156,13 +255,17 @@ export default function AlaGlassMorphMenu({
         ))}
       </View>
 
-      {/* Morphing Liquid Glass Menu Panel anchored to the 3-dot button's top-right corner */}
-      <Animated.View
+      {/* Morphing Liquid Glass Menu Panel */}
+      <View
+        ref={panelRef}
         style={[
           styles.panel,
           {
             top,
             right,
+            width: open ? buttonSize : menuWidth,
+            height: open ? buttonSize : measuredH,
+            borderRadius: open ? buttonSize * 0.5 : 24,
             backgroundColor: surfaceBg,
             borderColor: borderCol,
           },
@@ -171,16 +274,15 @@ export default function AlaGlassMorphMenu({
                 backdropFilter: "blur(32px) saturate(190%) brightness(1.06)",
                 WebkitBackdropFilter: "blur(32px) saturate(190%) brightness(1.06)",
                 boxShadow: isDark
-                  ? "0 24px 60px rgba(0,0,0,0.52), 0 4px 16px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.18), inset 0 -1px 0 rgba(255,255,255,0.04)"
+                  ? "0 24px 60px rgba(0,0,0,0.52), 0 4px 16px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.16), inset 0 -1px 0 rgba(255,255,255,0.03)"
                   : "0 20px 50px rgba(0,0,0,0.18), inset 0 1px 0 rgba(255,255,255,0.8)",
-                transformOrigin: "top right",
+                willChange: "width, height, border-radius, opacity",
+                opacity: 0,
               } as any)
             : null,
-          panelAnimatedStyle,
           style,
         ]}
       >
-        {/* Soft directional overhead glass sheen */}
         {Platform.OS === "web" && (
           <View
             pointerEvents="none"
@@ -188,46 +290,36 @@ export default function AlaGlassMorphMenu({
               StyleSheet.absoluteFill,
               {
                 backgroundImage: isDark
-                  ? "linear-gradient(160deg, rgba(255,255,255,0.09) 0%, rgba(255,255,255,0.01) 35%, rgba(255,255,255,0) 65%)"
-                  : "linear-gradient(160deg, rgba(255,255,255,0.45) 0%, rgba(255,255,255,0) 55%)",
+                  ? "linear-gradient(155deg, rgba(255,255,255,0.09) 0%, rgba(255,255,255,0.01) 34%, rgba(255,255,255,0) 65%)"
+                  : "linear-gradient(155deg, rgba(255,255,255,0.45) 0%, rgba(255,255,255,0) 55%)",
               } as any,
             ]}
           />
         )}
 
-        {/* Ghost 3-dot icon fading/shrinking out as the button morphs into the menu */}
         {showMorphIcon && (
-          <Animated.View
+          <View
+            ref={ghostRef}
             pointerEvents="none"
-            style={[
-              styles.triggerGhost,
-              { width: buttonSize, height: buttonSize },
-              triggerGhostStyle,
-            ]}
+            style={[styles.triggerGhost, { width: buttonSize, height: buttonSize }]}
           >
             <MoreVertical size={20} color={iconColor} />
-          </Animated.View>
+          </View>
         )}
 
-        {/* Menu rows rising out of soft blur with subtle stagger */}
-        <Animated.View style={[styles.itemsContainer, { width: menuWidth }, contentAnimatedStyle]}>
-          {items.map((item, idx) => {
+        <View
+          ref={contentRef}
+          style={[
+            styles.itemsContainer,
+            { width: menuWidth },
+            Platform.OS === "web" ? ({ opacity: 0, willChange: "opacity, transform, filter" } as any) : null,
+          ]}
+        >
+          {items.map((item) => {
             const labelColor = item.destructive ? "#ff453a" : textCol;
             const isHovered = hoveredId === item.id;
             return (
-              <View
-                key={item.id}
-                style={
-                  Platform.OS === "web"
-                    ? ({
-                        opacity: open ? 1 : 0,
-                        transform: open ? "translateY(0px)" : "translateY(6px)",
-                        filter: open ? "blur(0px)" : "blur(4px)",
-                        transition: `opacity 0.28s cubic-bezier(0.2,0.8,0.2,1) ${open ? idx * 28 : 0}ms, transform 0.32s cubic-bezier(0.2,0.8,0.2,1) ${open ? idx * 28 : 0}ms, filter 0.28s ease ${open ? idx * 28 : 0}ms`,
-                      } as any)
-                    : undefined
-                }
-              >
+              <View key={item.id}>
                 {item.dividerBefore && (
                   <View style={[styles.divider, { backgroundColor: dividerCol }]} />
                 )}
@@ -235,7 +327,9 @@ export default function AlaGlassMorphMenu({
                   style={[
                     styles.item,
                     isHovered && { backgroundColor: hoverBg },
-                    Platform.OS === "web" ? ({ cursor: "pointer", transition: "background-color 0.14s ease" } as any) : null,
+                    Platform.OS === "web"
+                      ? ({ cursor: "pointer", transition: "background-color 0.14s ease" } as any)
+                      : null,
                   ]}
                   activeOpacity={0.68}
                   {...(Platform.OS === "web"
@@ -264,8 +358,8 @@ export default function AlaGlassMorphMenu({
               </View>
             );
           })}
-        </Animated.View>
-      </Animated.View>
+        </View>
+      </View>
     </>
   );
 }

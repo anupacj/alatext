@@ -5751,7 +5751,7 @@ export default function ChatScreen() {
           isDark={isAmoled || showWallpaper || (theme.id !== "light" && theme.id !== "pink")}
           buttonSize={effectivePillHeight}
           menuWidth={248}
-          top={headerPaddingTop}
+          top={headerPaddingTop + effectivePillHeight + 10}
           right={isDesktop ? 20 : 10}
           iconColor={headerIconColor}
           items={[
