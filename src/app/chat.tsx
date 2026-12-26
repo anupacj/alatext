@@ -554,11 +554,11 @@ export default function ChatScreen() {
   });
 
   const morphGhostLayerStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(morphProgress.value, [0, 0.38], [1, 0], Extrapolation.CLAMP),
+    opacity: interpolate(morphProgress.value, [0, 0.35], [1, 0], Extrapolation.CLAMP),
   }));
 
   const morphBubbleLayerStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(morphProgress.value, [0.16, 0.68], [0, 1], Extrapolation.CLAMP),
+    opacity: interpolate(morphProgress.value, [0.08, 0.58], [0, 1], Extrapolation.CLAMP),
   }));
 
   const [typingUsername, setTypingUsername] = useState<string | null>(null);
@@ -2898,7 +2898,7 @@ export default function ChatScreen() {
                       prev && prev.msgId === nm.id ? { ...prev, toX, toY, toW, toH } : prev
                     );
                     morphProgress.value = withTiming(1, {
-                      duration: 280,
+                      duration: 290,
                       easing: ReanimatedEasing.bezier(0.22, 1, 0.36, 1),
                     });
                     morphFinishTimerRef.current = setTimeout(() => {
@@ -2911,7 +2911,7 @@ export default function ChatScreen() {
                           morphSafetyTimerRef.current = null;
                         }
                       });
-                    }, 295);
+                    }, 305);
                     return;
                   }
                 }
@@ -8748,20 +8748,21 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
   }, [isDeleting, item.id, dissolve, onFinishDelete]);
 
   // Live entrance: only newly sending messages or fresh received messages animate (avoids second bounce on status update/ID swap)
+  // Skip entrance transform when this row is the target of a ghost-pill FLIP morph so DOM measurement gets the exact full-size resting rect
   const isLiveEntrance = useRef(
+    !isMorphHidden &&
     index === 0 && (
-      item.isMe 
-        ? item.status === "sending" 
+      item.isMe
+        ? item.status === "sending"
         : (Date.now() - (item.created_at_ts || 0) < 3000)
     )
   ).current;
 
-  // Sleek rubbery bubble sending physics:
-  // Starts collapsed into a small rubber bead / capsule at the origin corner (bottom right for sent, bottom left for received)
-  const scaleX = useSharedValue(isLiveEntrance ? (item.isMe ? 0.38 : 0.6) : 1);
-  const scaleY = useSharedValue(isLiveEntrance ? (item.isMe ? 0.22 : 0.4) : 1);
-  const translateY = useSharedValue(isLiveEntrance ? (item.isMe ? 38 : 24) : 0);
-  const opacity = useSharedValue(isLiveEntrance ? 0.5 : 1);
+  // Telegram-style smooth float upward (no tiny collapsed bead or rubbery squish)
+  const scaleX = useSharedValue(isLiveEntrance ? (item.isMe ? 0.92 : 0.94) : 1);
+  const scaleY = useSharedValue(isLiveEntrance ? (item.isMe ? 0.92 : 0.94) : 1);
+  const translateY = useSharedValue(isLiveEntrance ? (item.isMe ? 24 : 16) : 0);
+  const opacity = useSharedValue(isLiveEntrance ? 0 : 1);
   const highlightAnim = useSharedValue(0);
 
   useEffect(() => {
@@ -8881,33 +8882,12 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
 
   useEffect(() => {
     if (isLiveEntrance) {
-      if (item.isMe) {
-        // 1. Rocket stretch: stretches vertically as it shoots upward from the input bar
-        scaleY.value = withSequence(
-          withTiming(1.22, { duration: 90 }),
-          withSpring(1, { damping: 13, stiffness: 210, mass: 0.85 })
-        );
-        // 2. Narrows horizontally during upward flight, then squashes out on impact with rubber rebound
-        scaleX.value = withSequence(
-          withTiming(0.86, { duration: 90 }),
-          withSpring(1, { damping: 13, stiffness: 210, mass: 0.85 })
-        );
-        // 3. Elastic upward translation with slight cushion
-        translateY.value = withSpring(0, { damping: 14, stiffness: 220, mass: 0.85 });
-        opacity.value = withTiming(1, { duration: 80 });
-      } else {
-        // Incoming message pop
-        scaleY.value = withSequence(
-          withTiming(1.15, { duration: 90 }),
-          withSpring(1, { damping: 15, stiffness: 230, mass: 0.85 })
-        );
-        scaleX.value = withSequence(
-          withTiming(0.92, { duration: 90 }),
-          withSpring(1, { damping: 15, stiffness: 230, mass: 0.85 })
-        );
-        translateY.value = withSpring(0, { damping: 15, stiffness: 230, mass: 0.85 });
-        opacity.value = withTiming(1, { duration: 80 });
-      }
+      const floatCurve = ReanimatedEasing.bezier(0.22, 1, 0.36, 1);
+      const dur = item.isMe ? 260 : 240;
+      scaleX.value = withTiming(1, { duration: dur, easing: floatCurve });
+      scaleY.value = withTiming(1, { duration: dur, easing: floatCurve });
+      translateY.value = withTiming(0, { duration: dur, easing: floatCurve });
+      opacity.value = withTiming(1, { duration: 170, easing: ReanimatedEasing.out(ReanimatedEasing.quad) });
     }
   }, [isLiveEntrance, item.isMe, scaleX, scaleY, translateY, opacity]);
 
