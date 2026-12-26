@@ -196,6 +196,23 @@ function SendingDots() {
   return <>{dots}</>;
 }
 
+function StableTypingDots({ color }: { color: string }) {
+  const [count, setCount] = useState(1);
+  useEffect(() => {
+    const int = setInterval(() => {
+      setCount((c) => (c >= 3 ? 1 : c + 1));
+    }, 400);
+    return () => clearInterval(int);
+  }, []);
+  return (
+    <Text>
+      <Text style={{ color, opacity: count >= 1 ? 1 : 0 }}>.</Text>
+      <Text style={{ color, opacity: count >= 2 ? 1 : 0 }}>.</Text>
+      <Text style={{ color, opacity: count >= 3 ? 1 : 0 }}>.</Text>
+    </Text>
+  );
+}
+
 export default function ChatScreen() {
   const { width, height } = useWindowDimensions();
   const isDesktop = Platform.OS === 'web' && width >= 768;
@@ -294,7 +311,7 @@ export default function ChatScreen() {
   const ghostScrollRef = useRef<ScrollView>(null);
   const typingMeasuredRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
   const typingContainerWidthRef = useRef<number>(0);
-  const [ghostInnerWidth, setGhostInnerWidth] = useState<number>(0);
+  const [typingContainerWidth, setTypingContainerWidth] = useState<number>(0);
 
   const typingLift = useSharedValue(0);
   const typingBannerProgress = useSharedValue(0);
@@ -323,7 +340,6 @@ export default function ChatScreen() {
         typingBannerWidth.value = 0;
         typingBannerHeightAnim.value = 0;
         setTypingBannerHeight(0);
-        setGhostInnerWidth(0);
       }, 180);
     }
     return () => {
@@ -370,14 +386,13 @@ export default function ChatScreen() {
     const rawH = Math.ceil(e.nativeEvent.layout.height);
     if (measuredW <= 0 || rawH <= 0) return;
     const maxW = typingContainerWidthRef.current > 0 ? typingContainerWidthRef.current : 0;
-    const rawW = maxW > 0 ? Math.min(measuredW + 6, maxW) : measuredW + 6;
+    const rawW = maxW > 0 ? Math.min(measuredW + 4, maxW) : measuredW + 4;
     const clampedH = Math.min(rawH, GHOST_MAX_HEIGHT);
     const prev = typingMeasuredRef.current;
     if (Math.abs(prev.w - rawW) < 1 && Math.abs(prev.h - clampedH) < 1) return;
     const isFirst = prev.w === 0 || prev.h === 0;
     typingMeasuredRef.current = { w: rawW, h: clampedH };
     setTypingBannerHeight(clampedH);
-    setGhostInnerWidth(rawW);
     if (isFirst) {
       typingBannerWidth.value = rawW;
       typingBannerHeightAnim.value = clampedH;
@@ -5964,15 +5979,20 @@ export default function ChatScreen() {
                 theme.id === 'pink' ? { backgroundColor: 'rgba(252,231,243,0.88)', borderColor: 'rgba(131,24,67,0.12)' } :
                 { backgroundColor: 'rgba(43,45,49,0.88)', borderColor: 'rgba(255,255,255,0.08)' };
               const padStyle = ghostText ? { paddingVertical: 8, paddingHorizontal: 14 } : { paddingVertical: 7, paddingHorizontal: 16 };
+              const maxBoxW = typingContainerWidth > 32 ? typingContainerWidth : Math.max(220, width - 32);
+              const maxInnerW = Math.max(160, maxBoxW - 30);
               return (
                 <View
                   onLayout={(e) => {
                     const cw = Math.floor(e.nativeEvent.layout.width);
-                    if (cw > 0) typingContainerWidthRef.current = cw;
+                    if (cw > 0 && Math.abs(cw - typingContainerWidthRef.current) > 1) {
+                      typingContainerWidthRef.current = cw;
+                      setTypingContainerWidth(cw);
+                    }
                   }}
                   style={{ position: "relative", alignSelf: "stretch", marginHorizontal: 4, alignItems: "flex-start" }}
                 >
-                  {/* Hidden natural-size measurer against full container width (never shrinks to animated pill width) */}
+                  {/* Hidden natural-size measurer laid out at the exact full inner width (no stale state or trailing-space wrap quirk) */}
                   <View
                     pointerEvents="none"
                     onLayout={handleTypingBannerMeasure}
@@ -5986,26 +6006,25 @@ export default function ChatScreen() {
                         opacity: 0,
                         marginLeft: 0,
                         marginBottom: 0,
-                        maxWidth: "100%",
+                        maxWidth: maxBoxW,
                         zIndex: -1,
                       },
                     ]}
                   >
                     {ghostText ? (
-                      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, flexShrink: 1 }}>
-                        <View style={{ paddingTop: 2 }}>
+                      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, maxWidth: maxInnerW }}>
+                        <View style={{ paddingTop: 2, flexShrink: 0 }}>
                           <Ghost size={14} color={theme.accent || "#a855f7"} />
                         </View>
                         <Text style={[styles.typingText, { flexShrink: 1, lineHeight: 19 }, fontOverride]}>
                           <Text style={{ fontWeight: "700" }}>{typerLabel}: </Text>
-                          <Text style={{ fontStyle: "italic" }}>"{ghostText}"</Text>
-                          <Text> ...</Text>
+                          <Text style={{ fontStyle: "italic" }}>"{ghostText}"{"\u00A0"}...</Text>
                         </Text>
                       </View>
                     ) : (
                       <View style={{ flexDirection: "row", alignItems: "center" }}>
-                        <Text style={[styles.typingText, { lineHeight: 19 }, fontOverride]}>
-                          {`${typerLabel} is typing ...`}
+                        <Text numberOfLines={1} style={[styles.typingText, { lineHeight: 19 }, fontOverride]}>
+                          {`${typerLabel} is typing\u00A0...`}
                         </Text>
                       </View>
                     )}
@@ -6021,7 +6040,7 @@ export default function ChatScreen() {
                         marginLeft: 0,
                         overflow: "hidden",
                         maxHeight: GHOST_MAX_HEIGHT,
-                        maxWidth: "100%",
+                        maxWidth: maxBoxW,
                         alignItems: ghostText ? "flex-start" : "center",
                       },
                       typingBannerAnimatedStyle,
@@ -6034,13 +6053,14 @@ export default function ChatScreen() {
                         showsVerticalScrollIndicator={false}
                         onContentSizeChange={() => ghostScrollRef.current?.scrollToEnd({ animated: true })}
                         style={{
-                          maxHeight: GHOST_MAX_HEIGHT - 16,
-                          ...(ghostInnerWidth > 32 ? { width: ghostInnerWidth - 30 } : {}),
+                          maxHeight: GHOST_MAX_HEIGHT - 18,
+                          width: maxInnerW,
+                          flexShrink: 0,
                         }}
                         contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}
                       >
-                        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, flexShrink: 1 }}>
-                          <View style={{ paddingTop: 2 }}>
+                        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, width: maxInnerW }}>
+                          <View style={{ paddingTop: 2, flexShrink: 0 }}>
                             <Ghost size={14} color={theme.accent || "#a855f7"} />
                           </View>
                           <Text style={[styles.typingText, { flexShrink: 1, lineHeight: 19 }, fontOverride]}>
@@ -6048,9 +6068,8 @@ export default function ChatScreen() {
                               {typerLabel}:{" "}
                             </Text>
                             <Text style={{ color: ghostTextColor, fontStyle: "italic", opacity: 0.92 }}>
-                              "{ghostText}"
+                              "{ghostText}"{"\u00A0"}<StableTypingDots color={ghostTextColor} />
                             </Text>
-                            <Text style={{ color: ghostTextColor }}> <SendingDots /></Text>
                           </Text>
                         </View>
                       </ScrollView>
@@ -6065,7 +6084,7 @@ export default function ChatScreen() {
                           style={[styles.typingText, { color: ghostTextColor, lineHeight: 19 }, fontOverride]}
                         />
                         <Text style={[styles.typingText, { color: ghostTextColor, lineHeight: 19 }]}>
-                          <SendingDots />
+                          {"\u00A0"}<StableTypingDots color={ghostTextColor} />
                         </Text>
                       </View>
                     )}
