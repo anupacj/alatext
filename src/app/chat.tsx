@@ -312,104 +312,6 @@ export default function ChatScreen() {
   const typingMeasuredRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
   const typingContainerWidthRef = useRef<number>(0);
   const [typingContainerWidth, setTypingContainerWidth] = useState<number>(0);
-  const ghostTextRef = useRef<string | null>(null);
-  const typingUsernameRef = useRef<string | null>(null);
-  const skipGhostFadeRef = useRef<boolean>(false);
-  const lastGhostSnapshotRef = useRef<{
-    text: string;
-    senderLabel: string;
-    fromRect: { x: number; y: number; w: number; h: number };
-    ts: number;
-  } | null>(null);
-  const sentHoldTimerRef = useRef<any>(null);
-  const flatListScrollOffsetRef = useRef<number>(0);
-  const chatStageRef = useRef<any>(null);
-  const ghostPillRef = useRef<any>(null);
-  const morphThemeRef = useRef<{ isAmoled: boolean; showWallpaper: boolean; themeId: string; accent: string }>({
-    isAmoled: false,
-    showWallpaper: false,
-    themeId: "dark",
-    accent: "#a855f7",
-  });
-  const morphSafetyTimerRef = useRef<any>(null);
-  const morphFinishTimerRef = useRef<any>(null);
-  const morphRafRef = useRef<any>(null);
-  const [morphHiddenMsgId, setMorphHiddenMsgId] = useState<string | null>(null);
-  const [morphState, setMorphState] = useState<{
-    msgId: string;
-    ghostText: string;
-    senderLabel: string;
-    msgText: string;
-    fromX: number;
-    fromY: number;
-    fromW: number;
-    fromH: number;
-    toX: number;
-    toY: number;
-    toW: number;
-    toH: number;
-    fromBg: string;
-    toBg: string;
-    fromBorder: string;
-    toRadius: number;
-    ghostTextColor: string;
-    msgTextColor: string;
-    accentColor: string;
-    fontFamily?: string;
-    isLove: boolean;
-  } | null>(null);
-  const morphProgress = useSharedValue(0);
-  const morphFromRect = useSharedValue({ x: 0, y: 0, w: 0, h: 0 });
-  const morphToRect = useSharedValue({ x: 0, y: 0, w: 0, h: 0 });
-  const morphToRadius = useSharedValue(18);
-
-  const captureGhostPillSnapshot = useCallback(() => {
-    if (Platform.OS !== "web" || typeof document === "undefined") return null;
-    const text = ghostTextRef.current;
-    if (!text) return null;
-    const stageEl = document.querySelector('[data-chat-stage="true"]') as HTMLElement | null;
-    const pillEl = document.querySelector('[data-ghost-pill="true"]') as HTMLElement | null;
-    if (!stageEl || !pillEl) return null;
-    const sr = stageEl.getBoundingClientRect();
-    const pr = pillEl.getBoundingClientRect();
-    if (pr.width <= 10 || pr.height <= 10) return null;
-    const senderLabel =
-      typingUsernameRef.current ||
-      targetUserRef.current?.nickname ||
-      targetUserRef.current?.username ||
-      (name as string) ||
-      "Someone";
-    const snap = {
-      text,
-      senderLabel,
-      fromRect: { x: pr.left - sr.left, y: pr.top - sr.top, w: pr.width, h: pr.height },
-      ts: Date.now(),
-    };
-    lastGhostSnapshotRef.current = snap;
-    return snap;
-  }, [name]);
-
-  const cancelMorph = useCallback(() => {
-    if (sentHoldTimerRef.current) {
-      clearTimeout(sentHoldTimerRef.current);
-      sentHoldTimerRef.current = null;
-    }
-    if (morphSafetyTimerRef.current) {
-      clearTimeout(morphSafetyTimerRef.current);
-      morphSafetyTimerRef.current = null;
-    }
-    if (morphFinishTimerRef.current) {
-      clearTimeout(morphFinishTimerRef.current);
-      morphFinishTimerRef.current = null;
-    }
-    if (morphRafRef.current) {
-      cancelAnimationFrame(morphRafRef.current);
-      morphRafRef.current = null;
-    }
-    setMorphHiddenMsgId(null);
-    setMorphState(null);
-    morphProgress.value = 0;
-  }, []);
 
   const typingLift = useSharedValue(0);
   const typingBannerProgress = useSharedValue(0);
@@ -424,31 +326,33 @@ export default function ChatScreen() {
       typingHideTimerRef.current = null;
     }
     if (isTyping) {
-      skipGhostFadeRef.current = false;
       setRenderTypingBanner(true);
       typingBannerProgress.value = withSpring(1, {
-        damping: 16,
-        stiffness: 240,
-        mass: 0.65,
+        damping: 18,
+        stiffness: 260,
+        mass: 0.62,
       });
-    } else if (skipGhostFadeRef.current) {
-      skipGhostFadeRef.current = false;
-      typingBannerProgress.value = 0;
-      setRenderTypingBanner(false);
-      typingMeasuredRef.current = { w: 0, h: 0 };
-      typingBannerWidth.value = 0;
-      typingBannerHeightAnim.value = 0;
-      setTypingBannerHeight(0);
-      typingLift.value = replyingTo ? (replyBannerHeight > 0 ? replyBannerHeight + 8 : 54) : 0;
     } else {
-      typingBannerProgress.value = withTiming(0, { duration: 160 });
+      // Smooth spring collapse back toward the typing bar
+      typingBannerProgress.value = withSpring(0, {
+        damping: 20,
+        stiffness: 280,
+        mass: 0.6,
+      });
+      if (typingBannerHeightAnim.value > 0) {
+        typingBannerHeightAnim.value = withSpring(0, {
+          damping: 22,
+          stiffness: 260,
+          mass: 0.68,
+        });
+      }
       typingHideTimerRef.current = setTimeout(() => {
         setRenderTypingBanner(false);
         typingMeasuredRef.current = { w: 0, h: 0 };
         typingBannerWidth.value = 0;
         typingBannerHeightAnim.value = 0;
         setTypingBannerHeight(0);
-      }, 180);
+      }, 240);
     }
     return () => {
       if (typingHideTimerRef.current) clearTimeout(typingHideTimerRef.current);
@@ -522,73 +426,32 @@ export default function ChatScreen() {
     transform: [{ translateY: -typingLift.value }],
   }));
 
-  const typingBannerAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: typingBannerProgress.value,
-    ...(typingBannerWidth.value > 0 ? { width: typingBannerWidth.value } : {}),
-    ...(typingBannerHeightAnim.value > 0 ? { height: typingBannerHeightAnim.value } : {}),
-    transform: [
-      { translateY: interpolate(typingBannerProgress.value, [0, 1], [12, 0]) },
-      { scale: interpolate(typingBannerProgress.value, [0, 1], [0.94, 1]) },
-    ],
-  }));
-
-  const replyBannerAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: replyBannerProgress.value,
-    transform: [
-      { translateY: interpolate(replyBannerProgress.value, [0, 1], [14, 0]) },
-      { scale: interpolate(replyBannerProgress.value, [0, 1], [0.95, 1]) },
-    ],
-  }));
-
-  const morphBoxAnimatedStyle = useAnimatedStyle(() => {
-    const p = morphProgress.value;
-    const f = morphFromRect.value;
-    const t = morphToRect.value;
+  const typingBannerAnimatedStyle = useAnimatedStyle(() => {
+    const p = typingBannerProgress.value;
     return {
-      left: interpolate(p, [0, 1], [f.x, t.x], Extrapolation.CLAMP),
-      top: interpolate(p, [0, 1], [f.y, t.y], Extrapolation.CLAMP),
-      width: interpolate(p, [0, 1], [f.w, t.w], Extrapolation.CLAMP),
-      height: interpolate(p, [0, 1], [f.h, t.h], Extrapolation.CLAMP),
-      borderRadius: interpolate(p, [0, 1], [PILL_CORNER_RADIUS, morphToRadius.value], Extrapolation.CLAMP),
+      opacity: interpolate(p, [0, 1], [0, 1], Extrapolation.CLAMP),
+      ...(typingBannerWidth.value > 0 ? { width: typingBannerWidth.value } : {}),
+      ...(typingBannerHeightAnim.value > 0 ? { height: typingBannerHeightAnim.value } : {}),
+      transform: [
+        { translateY: interpolate(p, [0, 1], [10, 0], Extrapolation.CLAMP) },
+        { scale: interpolate(p, [0, 1], [0.92, 1], Extrapolation.CLAMP) },
+      ],
     };
   });
 
-  const morphGhostLayerStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(morphProgress.value, [0, 0.35], [1, 0], Extrapolation.CLAMP),
-  }));
-
-  const morphBubbleLayerStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(morphProgress.value, [0.08, 0.58], [0, 1], Extrapolation.CLAMP),
-  }));
+  const replyBannerAnimatedStyle = useAnimatedStyle(() => {
+    const p = replyBannerProgress.value;
+    return {
+      opacity: interpolate(p, [0, 1], [0, 1], Extrapolation.CLAMP),
+      transform: [
+        { translateY: interpolate(p, [0, 1], [14, 0], Extrapolation.CLAMP) },
+        { scale: interpolate(p, [0, 1], [0.95, 1], Extrapolation.CLAMP) },
+      ],
+    };
+  });
 
   const [typingUsername, setTypingUsername] = useState<string | null>(null);
   const [ghostText, setGhostText] = useState<string | null>(null);
-
-  useEffect(() => {
-    ghostTextRef.current = ghostText;
-  }, [ghostText]);
-
-  useEffect(() => {
-    typingUsernameRef.current = typingUsername;
-  }, [typingUsername]);
-
-  useEffect(() => {
-    morphThemeRef.current = {
-      isAmoled,
-      showWallpaper: Boolean(chatSettings?.wallpaper_url && !isAmoled),
-      themeId: theme.id,
-      accent: theme.accent || "#a855f7",
-    };
-  }, [isAmoled, chatSettings?.wallpaper_url, theme.id, theme.accent]);
-
-  useEffect(() => {
-    return () => {
-      if (sentHoldTimerRef.current) clearTimeout(sentHoldTimerRef.current);
-      if (morphSafetyTimerRef.current) clearTimeout(morphSafetyTimerRef.current);
-      if (morphFinishTimerRef.current) clearTimeout(morphFinishTimerRef.current);
-      if (morphRafRef.current) cancelAnimationFrame(morphRafRef.current);
-    };
-  }, []);
   const [isGlassKeyboardOpen, setIsGlassKeyboardOpen] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [hasMore, setHasMore] = useState(true);
@@ -2753,182 +2616,6 @@ export default function ChatScreen() {
             reply_to_id: payload.new.reply_to_id, reply_to_content: payload.new.reply_to_content, reply_to_sender: payload.new.reply_to_sender,
           };
           if (nm.sender_id !== user?.id) {
-            if (sentHoldTimerRef.current) {
-              clearTimeout(sentHoldTimerRef.current);
-              sentHoldTimerRef.current = null;
-            }
-            const liveSnap = captureGhostPillSnapshot();
-            const cachedSnap =
-              lastGhostSnapshotRef.current && Date.now() - lastGhostSnapshotRef.current.ts < 2000
-                ? lastGhostSnapshotRef.current
-                : null;
-            const morphSnap = liveSnap || cachedSnap;
-            lastGhostSnapshotRef.current = null;
-
-            const activeGhost = morphSnap?.text || null;
-            const trimmedText = typeof nm.text === "string" ? nm.text.trim() : "";
-            const looksLikeSingleEmoji = (() => {
-              if (!trimmedText || trimmedText.length > 16) return false;
-              const stripped = trimmedText.replace(/[\uFE0E\uFE0F\u200D\u{1F3FB}-\u{1F3FF}]/gu, "");
-              if (!stripped) return false;
-              if (typeof Intl !== "undefined" && (Intl as any).Segmenter) {
-                const segs = Array.from(new (Intl as any).Segmenter(undefined, { granularity: "grapheme" }).segment(trimmedText));
-                if (segs.length !== 1) return false;
-              } else if (Array.from(stripped).length > 2) {
-                return false;
-              }
-              return /\p{Extended_Pictographic}/u.test(trimmedText);
-            })();
-            const isDocLink = /^https?:\/\/\S+(\/chat-docs\/|\.(pdf|doc|docx|xls|xlsx|txt|zip|csv)(\?.*)?$)/i.test(trimmedText);
-            const hasUrl = /https?:\/\/[^\s]+/i.test(trimmedText);
-            const canMorph = Boolean(
-              morphSnap &&
-              activeGhost &&
-              (nm.type === "text" || !nm.type) &&
-              flatListScrollOffsetRef.current <= 80 &&
-              trimmedText.length > 0 &&
-              !looksLikeSingleEmoji &&
-              !isDocLink &&
-              !hasUrl
-            );
-
-            const capturedFrom = canMorph && morphSnap ? morphSnap.fromRect : null;
-
-            if (canMorph && capturedFrom) {
-              cancelMorph();
-              skipGhostFadeRef.current = true;
-              const mt = morphThemeRef.current;
-              const cs = chatSettingsRef.current;
-              const shape = cs?.bubble_shape || "round";
-              const bScale = Math.max(0.85, Math.min(1.25, Number(cs?.bubble_scale) || 1));
-              const baseRad = shape === "soft" ? 10 : shape === "sharp" ? 4 : 18;
-              const targetRadius = Math.round(baseRad * Math.min(1.15, bScale));
-              const loveMsg = isLoveMessage(nm.text);
-              const fromBg = mt.isAmoled
-                ? "rgba(0,0,0,0.85)"
-                : mt.showWallpaper
-                ? "rgba(20,20,30,0.65)"
-                : mt.themeId === "light"
-                ? "rgba(255,255,255,0.88)"
-                : mt.themeId === "pink"
-                ? "rgba(252,231,243,0.88)"
-                : "rgba(43,45,49,0.88)";
-              const fromBorder = mt.isAmoled
-                ? "#222"
-                : mt.showWallpaper
-                ? "rgba(255,255,255,0.12)"
-                : mt.themeId === "light"
-                ? "rgba(0,0,0,0.08)"
-                : mt.themeId === "pink"
-                ? "rgba(131,24,67,0.12)"
-                : "rgba(255,255,255,0.08)";
-              const toBg = loveMsg
-                ? "#be123c"
-                : mt.isAmoled
-                ? "#000000"
-                : cs?.bubble_color_received || "#2b2d31";
-              const ghostTextColor = mt.isAmoled ? "#ffffff" : (mt.themeId === "light" || mt.themeId === "pink" ? "#333333" : "#ffffff");
-              const msgTextColor = loveMsg || mt.isAmoled ? "#ffffff" : (mt.themeId === "light" ? "#111111" : "#ffffff");
-              const rawFont = nm.custom_font?.replace(":shimmer", "");
-              const activeFont = (rawFont && rawFont !== "system" ? rawFont : null) || (cs?.font_family && cs.font_family !== "system" ? cs.font_family : undefined);
-              const senderLabel = morphSnap?.senderLabel || typingUsernameRef.current || targetUserRef.current?.nickname || targetUserRef.current?.username || (name as string) || "Someone";
-
-              const from = capturedFrom;
-              morphFromRect.value = from;
-              morphToRect.value = from;
-              morphToRadius.value = targetRadius;
-              morphProgress.value = 0;
-
-              setMorphHiddenMsgId(nm.id);
-              setMorphState({
-                msgId: nm.id,
-                ghostText: activeGhost!,
-                senderLabel,
-                msgText: nm.text,
-                fromX: from.x,
-                fromY: from.y,
-                fromW: from.w,
-                fromH: from.h,
-                toX: from.x,
-                toY: from.y,
-                toW: from.w,
-                toH: from.h,
-                fromBg,
-                toBg,
-                fromBorder,
-                toRadius: targetRadius,
-                ghostTextColor,
-                msgTextColor,
-                accentColor: mt.accent,
-                fontFamily: activeFont,
-                isLove: loveMsg,
-              });
-
-              // Hard safety net: never leave the real message bubble hidden
-              morphSafetyTimerRef.current = setTimeout(() => {
-                cancelMorph();
-              }, 560);
-
-              const measureAndLaunch = (attempt = 0) => {
-                if (!isMounted || typeof document === "undefined") {
-                  cancelMorph();
-                  return;
-                }
-                const stageEl = document.querySelector('[data-chat-stage="true"]') as HTMLElement | null;
-                const bubbleEl = document.querySelector(`[data-bubble-id="${nm.id}"]`) as HTMLElement | null;
-                if (stageEl && bubbleEl) {
-                  const sr = stageEl.getBoundingClientRect();
-                  const br = bubbleEl.getBoundingClientRect();
-                  // Subtract any active translateY still on the typing-lift wrapper so toY is always the exact resting coordinate
-                  let listOffsetY = 0;
-                  const listEl = document.querySelector('[data-typing-list="true"]') as HTMLElement | null;
-                  if (listEl && typeof DOMMatrixReadOnly !== "undefined") {
-                    const tr = window.getComputedStyle(listEl).transform;
-                    if (tr && tr !== "none") {
-                      listOffsetY = new DOMMatrixReadOnly(tr).m42 || 0;
-                    }
-                  }
-                  if (br.width > 4 && br.height > 4) {
-                    const toX = br.left - sr.left;
-                    const toY = br.top - sr.top - listOffsetY;
-                    const toW = br.width;
-                    const toH = br.height;
-                    morphToRect.value = { x: toX, y: toY, w: toW, h: toH };
-                    setMorphState((prev) =>
-                      prev && prev.msgId === nm.id ? { ...prev, toX, toY, toW, toH } : prev
-                    );
-                    morphProgress.value = withTiming(1, {
-                      duration: 290,
-                      easing: ReanimatedEasing.bezier(0.22, 1, 0.36, 1),
-                    });
-                    morphFinishTimerRef.current = setTimeout(() => {
-                      setMorphHiddenMsgId(null);
-                      morphRafRef.current = requestAnimationFrame(() => {
-                        setMorphState(null);
-                        morphProgress.value = 0;
-                        if (morphSafetyTimerRef.current) {
-                          clearTimeout(morphSafetyTimerRef.current);
-                          morphSafetyTimerRef.current = null;
-                        }
-                      });
-                    }, 305);
-                    return;
-                  }
-                }
-                if (attempt < 4) {
-                  morphRafRef.current = requestAnimationFrame(() => measureAndLaunch(attempt + 1));
-                } else {
-                  cancelMorph();
-                }
-              };
-
-              morphRafRef.current = requestAnimationFrame(() => {
-                morphRafRef.current = requestAnimationFrame(() => measureAndLaunch(0));
-              });
-            } else {
-              cancelMorph();
-            }
-
             setIsTyping(false);
             setGhostText(null);
             setTypingUsername(null);
@@ -3228,36 +2915,14 @@ export default function ChatScreen() {
 
         // Explicit stop typing broadcast from sender (sent message, backspaced to empty, or blur)
         if (p.is_typing === false) {
+          setIsTyping(false);
+          setGhostText(null);
+          setTypingUsername(null);
           if (typingTimeoutRef.current) {
             clearTimeout(typingTimeoutRef.current);
             typingTimeoutRef.current = null;
           }
-          // Capture the ghost pill rect BEFORE clearing so the upcoming CDC INSERT can FLIP-morph seamlessly
-          // (stop_typing arrives via Broadcast ~150-500ms before Postgres CDC INSERT delivers the message)
-          const snap = captureGhostPillSnapshot();
-          if (p.reason === "sent" && snap) {
-            if (sentHoldTimerRef.current) clearTimeout(sentHoldTimerRef.current);
-            sentHoldTimerRef.current = setTimeout(() => {
-              sentHoldTimerRef.current = null;
-              setIsTyping(false);
-              setGhostText(null);
-              setTypingUsername(null);
-            }, 950);
-            return;
-          }
-          if (sentHoldTimerRef.current) {
-            clearTimeout(sentHoldTimerRef.current);
-            sentHoldTimerRef.current = null;
-          }
-          setIsTyping(false);
-          setGhostText(null);
-          setTypingUsername(null);
           return;
-        }
-
-        if (sentHoldTimerRef.current) {
-          clearTimeout(sentHoldTimerRef.current);
-          sentHoldTimerRef.current = null;
         }
 
         const tUser = targetUser?.nickname || targetUser?.display_name || targetUser?.username || name || "Partner";
@@ -4132,7 +3797,6 @@ export default function ChatScreen() {
             username: user.user_metadata?.username || myNicknameFromPartner || "Someone",
             is_typing: false,
             ghost_text: null,
-            ...(!curEdit ? { reason: "sent" } : {}),
           },
         });
       } catch (e) {}
@@ -5158,7 +4822,6 @@ export default function ChatScreen() {
         handlePinMessage={handlePinMessage}
         isHighlighted={highlightedMsgId === item.id}
         isDeleting={Boolean(deletingMsgIds[item.id])}
-        isMorphHidden={morphHiddenMsgId === item.id}
         onFinishDelete={finalizeDeleteMessage}
         onScrollToMessage={scrollToAndHighlightMessage}
         chatAvatars={chatAvatars}
@@ -5166,20 +4829,17 @@ export default function ChatScreen() {
         chatBlurTargetRef={chatBlurTargetRef}
       />
     );
-  }, [messages, targetUser, chatSettings, isGroup, handleApplyWallpaper, deleteMessage, finalizeDeleteMessage, deletingMsgIds, morphHiddenMsgId, handlePinMessage, highlightedMsgId, scrollToAndHighlightMessage, chatAvatars, isAmoled, styles, theme, isDesktop]);
+  }, [messages, targetUser, chatSettings, isGroup, handleApplyWallpaper, deleteMessage, finalizeDeleteMessage, deletingMsgIds, handlePinMessage, highlightedMsgId, scrollToAndHighlightMessage, chatAvatars, isAmoled, styles, theme, isDesktop]);
 
   const listExtraData = useMemo(
-    () => ({ deletingMsgIds, highlightedMsgId, morphHiddenMsgId, partnerLastReadAt: targetUser?.last_read_at || null }),
-    [deletingMsgIds, highlightedMsgId, morphHiddenMsgId, targetUser?.last_read_at]
+    () => ({ deletingMsgIds, highlightedMsgId, partnerLastReadAt: targetUser?.last_read_at || null }),
+    [deletingMsgIds, highlightedMsgId, targetUser?.last_read_at]
   );
 
   const screenRadius = (styles.container as any)?.borderRadius ?? theme.screenRadius ?? 0;
 
   const chatViewContent = (
     <RNAnimated.View
-      ref={chatStageRef}
-      dataSet={{ chatStage: "true" }}
-      {...({ "data-chat-stage": "true" } as any)}
       style={{
         flex: 1,
         flexGrow: 1,
@@ -5194,93 +4854,6 @@ export default function ChatScreen() {
       }}
     >
       <FloatingHearts active={floatingHeartsActive} onComplete={() => setFloatingHeartsActive(false)} />
-
-      {morphState && (
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            {
-              position: "absolute",
-              zIndex: 95,
-              overflow: "hidden",
-              backgroundColor: "transparent",
-              shadowColor: "#000",
-              shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.14,
-              shadowRadius: 4,
-              elevation: 4,
-            },
-            morphBoxAnimatedStyle,
-          ]}
-        >
-          {/* Fading-out ghost preview surface & content (fixed at fromW so text never squishes) */}
-          <Animated.View
-            style={[
-              StyleSheet.absoluteFill,
-              {
-                backgroundColor: morphState.fromBg,
-                borderWidth: 1,
-                borderColor: morphState.fromBorder,
-                borderRadius: PILL_CORNER_RADIUS,
-                paddingVertical: 5,
-                paddingHorizontal: 13,
-                justifyContent: "center",
-                overflow: "hidden",
-              },
-              morphGhostLayerStyle,
-            ]}
-          >
-            <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, width: Math.max(40, morphState.fromW - 28) }}>
-              <View style={{ paddingTop: 1.5, flexShrink: 0 }}>
-                <Ghost size={13} color={morphState.accentColor} />
-              </View>
-              <Text
-                numberOfLines={3}
-                style={[
-                  styles.typingText,
-                  { flexShrink: 1, lineHeight: 17 },
-                  morphState.fontFamily ? { fontFamily: morphState.fontFamily } : {},
-                ]}
-              >
-                <Text style={{ fontWeight: "700", color: morphState.accentColor }}>
-                  {morphState.senderLabel}:{" "}
-                </Text>
-                <Text style={{ color: morphState.ghostTextColor, fontStyle: "italic", opacity: 0.92 }}>
-                  "{morphState.ghostText}"
-                </Text>
-              </Text>
-            </View>
-          </Animated.View>
-
-          {/* Fading-in incoming message bubble surface & text (fixed at toW so text never squishes) */}
-          <Animated.View
-            style={[
-              StyleSheet.absoluteFill,
-              {
-                backgroundColor: morphState.toBg,
-                paddingHorizontal: 11,
-                paddingVertical: 6,
-                justifyContent: "center",
-                overflow: "hidden",
-              },
-              morphBubbleLayerStyle,
-            ]}
-          >
-            <Text
-              style={[
-                styles.messageText,
-                {
-                  color: morphState.msgTextColor,
-                  width: Math.max(24, morphState.toW - 22),
-                },
-                morphState.fontFamily ? { fontFamily: morphState.fontFamily } : {},
-              ]}
-            >
-              {morphState.msgText}
-            </Text>
-          </Animated.View>
-        </Animated.View>
-      )}
 
       <SleepyByeBlocker
         chatId={currentChatId}
@@ -6326,11 +5899,7 @@ export default function ChatScreen() {
             </Text>
           </View>
         ) : (
-          <Animated.View
-            dataSet={{ typingList: "true" }}
-            {...({ "data-typing-list": "true" } as any)}
-            style={[{ flex: 1 }, typingListAnimatedStyle]}
-          >
+          <Animated.View style={[{ flex: 1 }, typingListAnimatedStyle]}>
           <FlatList
             ref={flatListRef}
             data={messages}
@@ -6349,10 +5918,6 @@ export default function ChatScreen() {
               if (fontPickerOpen) setFontPickerOpen(false);
               if (isGlassKeyboardOpen) setIsGlassKeyboardOpen(false);
             }}
-            onScroll={(e) => {
-              flatListScrollOffsetRef.current = e.nativeEvent.contentOffset.y || 0;
-            }}
-            scrollEventThrottle={16}
             onEndReached={loadOlderMessages}
             onEndReachedThreshold={0.3}
             ListFooterComponent={loadingOlder ? <ActivityIndicator size="small" color={theme.accent} style={{ marginVertical: 10 }} /> : null}
@@ -6486,9 +6051,6 @@ export default function ChatScreen() {
                   </View>
 
                   <Animated.View
-                    ref={ghostPillRef}
-                    dataSet={{ ghostPill: "true" }}
-                    {...({ "data-ghost-pill": "true" } as any)}
                     style={[
                       styles.typingBanner,
                       bannerThemeStyle,
@@ -8714,7 +8276,7 @@ const SnappyCheckmark = React.memo(({ isRead, isAmoled, theme, styles }: any) =>
 });
 
 // --- MessageRow Component for Animations & Gradients ---
-const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, isGroup, isDesktop, setReplyingTo, setEditingMsgId, setInputText, deleteMessage, isDeleting, isMorphHidden, onFinishDelete, handleApplyWallpaper, setSettingsVisible, setImageViewerUrl, setPdfViewerUrl, setPdfViewerTitle, handlePinMessage, isAmoled, styles, theme, isHighlighted, onScrollToMessage, chatAvatars, chatBlurTargetRef }: any) => {
+const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, isGroup, isDesktop, setReplyingTo, setEditingMsgId, setInputText, deleteMessage, isDeleting, onFinishDelete, handleApplyWallpaper, setSettingsVisible, setImageViewerUrl, setPdfViewerUrl, setPdfViewerTitle, handlePinMessage, isAmoled, styles, theme, isHighlighted, onScrollToMessage, chatAvatars, chatBlurTargetRef }: any) => {
   if (item.type === "wallpaper_deck" || item.type === "chat_avatar" || item.type === "msg_edit") return null;
 
   const { ref: dissolveRef, dissolving, dissolve } = useDissolve();
@@ -8748,9 +8310,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
   }, [isDeleting, item.id, dissolve, onFinishDelete]);
 
   // Live entrance: only newly sending messages or fresh received messages animate (avoids second bounce on status update/ID swap)
-  // Skip entrance transform when this row is the target of a ghost-pill FLIP morph so DOM measurement gets the exact full-size resting rect
   const isLiveEntrance = useRef(
-    !isMorphHidden &&
     index === 0 && (
       item.isMe
         ? item.status === "sending"
@@ -8758,10 +8318,10 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
     )
   ).current;
 
-  // Telegram-style smooth float upward (no tiny collapsed bead or rubbery squish)
-  const scaleX = useSharedValue(isLiveEntrance ? (item.isMe ? 0.92 : 0.94) : 1);
-  const scaleY = useSharedValue(isLiveEntrance ? (item.isMe ? 0.92 : 0.94) : 1);
-  const translateY = useSharedValue(isLiveEntrance ? (item.isMe ? 24 : 16) : 0);
+  // Smooth springy message entrance
+  const scaleX = useSharedValue(isLiveEntrance ? (item.isMe ? 0.93 : 0.94) : 1);
+  const scaleY = useSharedValue(isLiveEntrance ? (item.isMe ? 0.93 : 0.94) : 1);
+  const translateY = useSharedValue(isLiveEntrance ? (item.isMe ? 22 : 18) : 0);
   const opacity = useSharedValue(isLiveEntrance ? 0 : 1);
   const highlightAnim = useSharedValue(0);
 
@@ -8882,12 +8442,19 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
 
   useEffect(() => {
     if (isLiveEntrance) {
-      const floatCurve = ReanimatedEasing.bezier(0.22, 1, 0.36, 1);
-      const dur = item.isMe ? 260 : 240;
-      scaleX.value = withTiming(1, { duration: dur, easing: floatCurve });
-      scaleY.value = withTiming(1, { duration: dur, easing: floatCurve });
-      translateY.value = withTiming(0, { duration: dur, easing: floatCurve });
-      opacity.value = withTiming(1, { duration: 170, easing: ReanimatedEasing.out(ReanimatedEasing.quad) });
+      const scaleSpring = item.isMe
+        ? { damping: 18, stiffness: 290, mass: 0.68 }
+        : { damping: 18, stiffness: 260, mass: 0.7 };
+      const moveSpring = item.isMe
+        ? { damping: 19, stiffness: 270, mass: 0.7 }
+        : { damping: 19, stiffness: 250, mass: 0.72 };
+      scaleX.value = withSpring(1, scaleSpring);
+      scaleY.value = withSpring(1, scaleSpring);
+      translateY.value = withSpring(0, moveSpring);
+      opacity.value = withTiming(1, {
+        duration: item.isMe ? 150 : 165,
+        easing: ReanimatedEasing.out(ReanimatedEasing.quad),
+      });
     }
   }, [isLiveEntrance, item.isMe, scaleX, scaleY, translateY, opacity]);
 
@@ -9679,8 +9246,8 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
               colors={item.isMe ? ["#f43f5e", "#fb7185"] : ["#be123c", "#f43f5e"]}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
-              style={[bubbleStyles, isMorphHidden && { opacity: 0 }]}
-              {...({ "data-msg-id": item.id, "data-bubble-id": item.id } as any)}
+              style={bubbleStyles}
+              {...({ "data-msg-id": item.id } as any)}
             >
               {showBubbleTail && (
                 <Svg
@@ -9726,9 +9293,9 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
             </LinearGradient>
           ) : (
             <View
-              style={[bubbleStyles, isMorphHidden && { opacity: 0 }]}
-              dataSet={{ msgId: item.id, bubbleId: item.id }}
-              {...({ "data-msg-id": item.id, "data-bubble-id": item.id } as any)}
+              style={bubbleStyles}
+              dataSet={{ msgId: item.id }}
+              {...({ "data-msg-id": item.id } as any)}
             >
               {showBubbleTail && (
                 <Svg
@@ -9799,7 +9366,6 @@ const areMessageRowsEqual = (prev: any, next: any) => {
 
   if (prev.isHighlighted !== next.isHighlighted) return false;
   if (prev.isDeleting !== next.isDeleting) return false;
-  if (prev.isMorphHidden !== next.isMorphHidden) return false;
 
   if (prev.isAmoled !== next.isAmoled) return false;
   if (prev.theme?.id !== next.theme?.id) return false;
