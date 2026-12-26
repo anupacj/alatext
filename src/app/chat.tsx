@@ -21,6 +21,7 @@ import {
   alaGlassHostStyle,
   getChatChromeGlass,
 } from "../components/AlaLiquidGlass";
+import { normalizeLiquidGlass } from "../lib/liquidGlassSettings";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import ChatSettingsModal, { FONT_OPTIONS } from '../components/ChatSettingsModal';
 import StickerPicker from '../components/StickerPicker';
@@ -1428,8 +1429,8 @@ export default function ChatScreen() {
   }, [isAmoled, showWallpaper, theme.id]);
 
   const chatChromeGlass = React.useMemo(
-    () => getChatChromeGlass(theme.id, isAmoled, showWallpaper),
-    [theme.id, isAmoled, showWallpaper]
+    () => getChatChromeGlass(theme.id, isAmoled, showWallpaper, chatSettings?.liquid_glass),
+    [theme.id, isAmoled, showWallpaper, chatSettings?.liquid_glass]
   );
 
   const headerIconColor = isAmoled ? "#ffffff" : ((theme.id === "light" || theme.id === "pink") ? "#111111" : "#ffffff");
@@ -2357,10 +2358,12 @@ export default function ChatScreen() {
         const bUserKey = `bubble_scale_chat_${id}_user_${user.id}`;
         const bSharedKey = `bubble_scale_chat_${id}_shared`;
         const bShapeKey = `bubble_shape_chat_${id}_user_${user.id}`;
+        const gUserKey = `liquid_glass_chat_${id}_user_${user.id}`;
+        const gSharedKey = `liquid_glass_chat_${id}_shared`;
         const { data: scaleRows } = await supabase
           .from("app_settings")
           .select("key, value")
-          .in("key", [userKey, sharedKey, bUserKey, bSharedKey, bShapeKey]);
+          .in("key", [userKey, sharedKey, bUserKey, bSharedKey, bShapeKey, gUserKey, gSharedKey]);
         const userRow = scaleRows?.find((r: any) => r.key === userKey)?.value;
         const sharedRow = scaleRows?.find((r: any) => r.key === sharedKey)?.value;
         if (sharedRow?.size && (!userRow || (sharedRow.updatedAt || 0) >= (userRow.updatedAt || 0))) {
@@ -2386,6 +2389,20 @@ export default function ChatScreen() {
         const bShapeRow = scaleRows?.find((r: any) => r.key === bShapeKey)?.value;
         if (bShapeRow?.shape && validBubbleShapes.includes(bShapeRow.shape)) {
           mergedSettings.bubble_shape = bShapeRow.shape;
+        }
+
+        const gUserRow = scaleRows?.find((r: any) => r.key === gUserKey)?.value;
+        const gSharedRow = scaleRows?.find((r: any) => r.key === gSharedKey)?.value;
+        if (gSharedRow?.settings && (!gUserRow || (gSharedRow.updatedAt || 0) >= (gUserRow.updatedAt || 0))) {
+          mergedSettings.liquid_glass = normalizeLiquidGlass({
+            ...gSharedRow.settings,
+            syncPartner: !!gUserRow?.syncPartner,
+          });
+        } else if (gUserRow?.settings) {
+          mergedSettings.liquid_glass = normalizeLiquidGlass({
+            ...gUserRow.settings,
+            syncPartner: !!gUserRow.syncPartner,
+          });
         }
       } catch (e) {}
 
@@ -3127,6 +3144,21 @@ export default function ChatScreen() {
         if (!p || p.sender_id === user.id || typeof p.scale !== "number") return;
         setChatSettings((prev: any) => {
           const next = { ...(prev || {}), bubble_scale: p.scale };
+          AsyncStorage.setItem(`chat_${id}_settings`, JSON.stringify(next)).catch(() => {});
+          return next;
+        });
+      })
+      .on("broadcast", { event: "liquid_glass_sync" }, (payload: any) => {
+        const p = payload?.payload;
+        if (!p || p.sender_id === user.id || !p.settings) return;
+        setChatSettings((prev: any) => {
+          const next = {
+            ...(prev || {}),
+            liquid_glass: normalizeLiquidGlass({
+              ...p.settings,
+              syncPartner: !!prev?.liquid_glass?.syncPartner,
+            }),
+          };
           AsyncStorage.setItem(`chat_${id}_settings`, JSON.stringify(next)).catch(() => {});
           return next;
         });
@@ -6999,6 +7031,17 @@ export default function ChatScreen() {
                 event: "bubble_scale_sync",
                 payload: {
                   scale: Number(newSettings.bubble_scale) || 1,
+                  sender_id: user.id,
+                  updatedAt: Date.now(),
+                },
+              });
+            }
+            if (newSettings.liquid_glass?.syncPartner && typingChannelRef.current) {
+              typingChannelRef.current.send({
+                type: "broadcast",
+                event: "liquid_glass_sync",
+                payload: {
+                  settings: normalizeLiquidGlass(newSettings.liquid_glass),
                   sender_id: user.id,
                   updatedAt: Date.now(),
                 },

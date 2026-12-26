@@ -14,6 +14,18 @@ import { supabase } from "../lib/supabase";
 import { useRouter } from "expo-router";
 import { isFeatureEnabled, UserProfile } from "../lib/features";
 import { useTheme } from "../context/ThemeContext";
+import {
+  AlaGlassLayer,
+  alaGlassHostProps,
+  alaGlassHostStyle,
+  getChatChromeGlass,
+} from "./AlaLiquidGlass";
+import {
+  DEFAULT_LIQUID_GLASS,
+  LIQUID_GLASS_PRESETS,
+  normalizeLiquidGlass,
+  type AlaLiquidGlassSettings,
+} from "../lib/liquidGlassSettings";
 import { extractPaletteFromImageUrl } from "../utils/colorExtractor";
 import {
   NotchConfig,
@@ -323,6 +335,9 @@ export default function ChatSettingsModal({
   const [syncStickerWithPartner, setSyncStickerWithPartner] = useState<boolean>(!!currentSettings?.sticker_size_sync_partner);
   const [bubbleScale, setBubbleScale] = useState<number>(() => Number(currentSettings?.bubble_scale) || 1);
   const [syncBubbleScaleWithPartner, setSyncBubbleScaleWithPartner] = useState<boolean>(!!currentSettings?.bubble_scale_sync_partner);
+  const [liquidGlass, setLiquidGlass] = useState<AlaLiquidGlassSettings>(() =>
+    normalizeLiquidGlass(currentSettings?.liquid_glass)
+  );
   const [gradientEnabled, setGradientEnabled] = useState(currentSettings?.bubble_gradient_enabled || false);
   const [gradientColor2, setGradientColor2] = useState(currentSettings?.bubble_gradient_color2 || "#a78bfa");
   const [wallpaperDoodle, setWallpaperDoodle] = useState(currentSettings?.wallpaper_doodle || "none");
@@ -524,6 +539,7 @@ export default function ChatSettingsModal({
         if (currentSettings.sticker_size_sync_partner !== undefined) setSyncStickerWithPartner(!!currentSettings.sticker_size_sync_partner);
         if (currentSettings.bubble_scale !== undefined) setBubbleScale(Number(currentSettings.bubble_scale) || 1);
         if (currentSettings.bubble_scale_sync_partner !== undefined) setSyncBubbleScaleWithPartner(!!currentSettings.bubble_scale_sync_partner);
+        if (currentSettings.liquid_glass !== undefined) setLiquidGlass(normalizeLiquidGlass(currentSettings.liquid_glass));
         if (currentSettings.bubble_gradient_enabled !== undefined) setGradientEnabled(currentSettings.bubble_gradient_enabled);
         if (currentSettings.bubble_gradient_color2) setGradientColor2(currentSettings.bubble_gradient_color2);
         if (currentSettings.wallpaper_doodle) setWallpaperDoodle(currentSettings.wallpaper_doodle);
@@ -1121,6 +1137,7 @@ export default function ChatSettingsModal({
           sticker_size_sync_partner: syncStickerWithPartner,
           bubble_scale: bubbleScale,
           bubble_scale_sync_partner: syncBubbleScaleWithPartner,
+          liquid_glass: normalizeLiquidGlass(liquidGlass),
         };
         await AsyncStorage.setItem(`chat_${chatId}_settings`, JSON.stringify(merged));
       } catch (e) {}
@@ -1176,6 +1193,27 @@ export default function ChatSettingsModal({
           },
           updated_at: new Date().toISOString(),
         });
+        const cleanGlass = normalizeLiquidGlass(liquidGlass);
+        await supabase.from("app_settings").upsert({
+          key: `liquid_glass_chat_${chatId}_user_${userId}`,
+          value: {
+            settings: cleanGlass,
+            syncPartner: cleanGlass.syncPartner,
+            updatedAt: nowTs,
+          },
+          updated_at: new Date().toISOString(),
+        });
+        if (cleanGlass.syncPartner) {
+          await supabase.from("app_settings").upsert({
+            key: `liquid_glass_chat_${chatId}_shared`,
+            value: {
+              settings: cleanGlass,
+              updatedBy: userId,
+              updatedAt: nowTs,
+            },
+            updated_at: new Date().toISOString(),
+          });
+        }
       } catch (e) {}
 
       // Persist full deck and notify partner in real-time
@@ -1226,6 +1264,7 @@ export default function ChatSettingsModal({
           sticker_size_sync_partner: syncStickerWithPartner,
           bubble_scale: bubbleScale,
           bubble_scale_sync_partner: syncBubbleScaleWithPartner,
+          liquid_glass: normalizeLiquidGlass(liquidGlass),
         });
       }
       onClose();
@@ -1716,6 +1755,301 @@ export default function ChatSettingsModal({
             <View style={[styles.toggleThumb, syncBubbleScaleWithPartner && styles.toggleThumbOn]} />
           </TouchableOpacity>
         </View>
+
+        {/* LIQUID GLASS CUSTOMIZATION */}
+        {(() => {
+          const previewWpUrl = selectedSlot?.url || currentSettings?.wallpaper_url || null;
+          const previewGlassConfig = getChatChromeGlass(
+            theme.id,
+            theme.id === "amoled",
+            !!previewWpUrl,
+            liquidGlass
+          );
+          const updateGlass = (patch: Partial<AlaLiquidGlassSettings>) =>
+            setLiquidGlass((prev) => normalizeLiquidGlass({ ...prev, ...patch }));
+          const sliders: Array<{
+            key: keyof AlaLiquidGlassSettings;
+            label: string;
+            min: number;
+            max: number;
+            step: number;
+            value: number;
+            format: (v: number) => string;
+            round: (v: number) => number;
+          }> = [
+            {
+              key: "refraction",
+              label: "Refraction",
+              min: 0,
+              max: 3,
+              step: 0.05,
+              value: liquidGlass.refraction,
+              format: (v) => `${Math.round(v * 100)}%`,
+              round: (v) => Math.round(v * 20) / 20,
+            },
+            {
+              key: "thickness",
+              label: "Thickness",
+              min: 0.15,
+              max: 1,
+              step: 0.05,
+              value: liquidGlass.thickness,
+              format: (v) => `${Math.round(v * 100)}%`,
+              round: (v) => Math.round(v * 20) / 20,
+            },
+            {
+              key: "frost",
+              label: "Frost / Blur",
+              min: 0,
+              max: 24,
+              step: 1,
+              value: liquidGlass.frost,
+              format: (v) => (v <= 0 ? "Clear" : `${Math.round(v)}px`),
+              round: (v) => Math.round(v),
+            },
+            {
+              key: "dispersion",
+              label: "Prism / Dispersion",
+              min: 0,
+              max: 1,
+              step: 0.05,
+              value: liquidGlass.dispersion,
+              format: (v) => `${Math.round(v * 100)}%`,
+              round: (v) => Math.round(v * 20) / 20,
+            },
+            {
+              key: "tint",
+              label: "Tint opacity",
+              min: 0,
+              max: 0.65,
+              step: 0.02,
+              value: liquidGlass.tint,
+              format: (v) => `${Math.round(v * 100)}%`,
+              round: (v) => Math.round(v * 50) / 50,
+            },
+            {
+              key: "saturation",
+              label: "Vibrancy",
+              min: 0.8,
+              max: 2.5,
+              step: 0.05,
+              value: liquidGlass.saturation,
+              format: (v) => `${Math.round(v * 100)}%`,
+              round: (v) => Math.round(v * 20) / 20,
+            },
+            {
+              key: "rimShine",
+              label: "Rim shine",
+              min: 0,
+              max: 1.5,
+              step: 0.05,
+              value: liquidGlass.rimShine,
+              format: (v) => `${Math.round(v * 100)}%`,
+              round: (v) => Math.round(v * 20) / 20,
+            },
+          ];
+
+          return (
+            <View style={{ marginTop: 6, marginBottom: 20 }}>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                <Text style={styles.sectionTitle}>Liquid glass</Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                  <TouchableOpacity
+                    onPress={() =>
+                      setLiquidGlass((prev) => ({ ...DEFAULT_LIQUID_GLASS, syncPartner: prev.syncPartner }))
+                    }
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 4,
+                      paddingHorizontal: 8,
+                      paddingVertical: 4,
+                      borderRadius: 8,
+                      backgroundColor: "rgba(255,255,255,0.06)",
+                      borderWidth: 1,
+                      borderColor: "rgba(255,255,255,0.1)",
+                    }}
+                  >
+                    <RotateCcw size={12} color={theme.textMuted} />
+                    <Text style={{ fontSize: 11, fontWeight: "600", color: theme.textMuted }}>Reset</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.toggle, liquidGlass.enabled && styles.toggleOn]}
+                    onPress={() => updateGlass({ enabled: !liquidGlass.enabled })}
+                  >
+                    <View style={[styles.toggleThumb, liquidGlass.enabled && styles.toggleThumbOn]} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {/* Live Liquid Glass Preview Box */}
+              <View
+                style={{
+                  position: "relative",
+                  height: 92,
+                  borderRadius: 16,
+                  overflow: "hidden",
+                  borderWidth: 1,
+                  borderColor: "rgba(255,255,255,0.12)",
+                  backgroundColor: "#141824",
+                  justifyContent: "center",
+                  alignItems: "center",
+                  marginBottom: 12,
+                }}
+              >
+                {previewWpUrl ? (
+                  <Image
+                    source={{ uri: previewWpUrl }}
+                    style={StyleSheet.absoluteFill}
+                    resizeMode="cover"
+                  />
+                ) : null}
+                {/* Crisp graphic lines & dots behind the glass so refraction + prism split read clearly */}
+                <View pointerEvents="none" style={[StyleSheet.absoluteFill, { flexDirection: "row", alignItems: "center", justifyContent: "space-around", paddingHorizontal: 8 }]}>
+                  <View style={{ width: 10, height: 120, backgroundColor: "#fb7185", opacity: previewWpUrl ? 0.5 : 0.85, transform: [{ rotate: "18deg" }] }} />
+                  <View style={{ width: 12, height: 120, backgroundColor: "#38bdf8", opacity: previewWpUrl ? 0.5 : 0.85, transform: [{ rotate: "-14deg" }] }} />
+                  <View style={{ width: 10, height: 120, backgroundColor: "#facc15", opacity: previewWpUrl ? 0.5 : 0.85, transform: [{ rotate: "20deg" }] }} />
+                  <View style={{ width: 12, height: 120, backgroundColor: "#34d399", opacity: previewWpUrl ? 0.5 : 0.85, transform: [{ rotate: "-18deg" }] }} />
+                  <View style={{ width: 10, height: 120, backgroundColor: "#c084fc", opacity: previewWpUrl ? 0.5 : 0.85, transform: [{ rotate: "16deg" }] }} />
+                </View>
+                <Text
+                  pointerEvents="none"
+                  style={{
+                    position: "absolute",
+                    fontSize: 20,
+                    fontWeight: "800",
+                    color: "rgba(255,255,255,0.72)",
+                    letterSpacing: 1.5,
+                  }}
+                >
+                  ALA GLASS 12:34
+                </Text>
+
+                {/* Live Glass Sample Bar + Back Circle */}
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, width: "100%" }}>
+                  <View
+                    {...alaGlassHostProps}
+                    style={[
+                      {
+                        width: 44,
+                        height: 44,
+                        borderRadius: 22,
+                        justifyContent: "center",
+                        alignItems: "center",
+                        backgroundColor: "rgba(20,20,30,0.5)",
+                        borderWidth: 1,
+                        borderColor: "rgba(255,255,255,0.18)",
+                      },
+                      alaGlassHostStyle,
+                    ]}
+                  >
+                    <AlaGlassLayer {...previewGlassConfig} swell={true} />
+                    <ChevronLeft size={20} color="#ffffff" />
+                  </View>
+                  <View
+                    {...alaGlassHostProps}
+                    style={[
+                      {
+                        flex: 1,
+                        height: 44,
+                        borderRadius: 22,
+                        justifyContent: "center",
+                        paddingHorizontal: 16,
+                        backgroundColor: "rgba(20,20,30,0.5)",
+                        borderWidth: 1,
+                        borderColor: "rgba(255,255,255,0.18)",
+                      },
+                      alaGlassHostStyle,
+                    ]}
+                  >
+                    <AlaGlassLayer {...previewGlassConfig} />
+                    <Text style={{ color: "rgba(255,255,255,0.92)", fontSize: 13, fontWeight: "600" }}>
+                      {liquidGlass.enabled ? "Message #preview" : "Glass turned off"}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+
+              {Platform.OS !== "web" && (
+                <Text style={{ color: theme.textMuted, fontSize: 11.5, marginBottom: 10, lineHeight: 16 }}>
+                  Full optical refraction & prism sliders apply on web/Chromium. Native iOS/Android uses BlurView.
+                </Text>
+              )}
+
+              {/* One-tap Glass Presets */}
+              <View style={[styles.shapeRow, { marginBottom: 12 }]}>
+                {LIQUID_GLASS_PRESETS.map((preset) => {
+                  const isActive =
+                    liquidGlass.enabled &&
+                    Math.abs(liquidGlass.refraction - (preset.values.refraction ?? 0)) < 0.08 &&
+                    Math.abs(liquidGlass.frost - (preset.values.frost ?? 0)) <= 1 &&
+                    Math.abs(liquidGlass.dispersion - (preset.values.dispersion ?? 0)) < 0.08;
+                  return (
+                    <TouchableOpacity
+                      key={preset.id}
+                      style={[
+                        styles.shapeBtn,
+                        isActive && styles.shapeBtnSelected,
+                        { minHeight: 38, paddingVertical: 8, justifyContent: "center" },
+                      ]}
+                      onPress={() => updateGlass(preset.values)}
+                    >
+                      <Text style={[styles.shapeLabel, isActive && { color: theme.text, fontWeight: "700" }]}>
+                        {preset.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {/* Optical Sliders */}
+              <View
+                style={{
+                  gap: 10,
+                  opacity: liquidGlass.enabled ? 1 : 0.45,
+                  pointerEvents: liquidGlass.enabled ? "auto" : "none",
+                }}
+              >
+                {sliders.map((item) => (
+                  <View key={item.key}>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 2 }}>
+                      <Text style={{ fontSize: 12, fontWeight: "600", color: theme.text }}>{item.label}</Text>
+                      <Text style={{ fontSize: 12, fontWeight: "700", color: theme.accent || "#5865F2" }}>
+                        {item.format(item.value)}
+                      </Text>
+                    </View>
+                    <Slider
+                      minimumValue={item.min}
+                      maximumValue={item.max}
+                      step={item.step}
+                      value={item.value}
+                      onValueChange={(val: number) => updateGlass({ [item.key]: item.round(val) } as Partial<AlaLiquidGlassSettings>)}
+                      minimumTrackTintColor={theme.accent || "#5865F2"}
+                      maximumTrackTintColor="rgba(255,255,255,0.16)"
+                      thumbTintColor="#ffffff"
+                    />
+                  </View>
+                ))}
+              </View>
+
+              {/* Partner Sync Toggle */}
+              <View style={[styles.toggleRow, { marginTop: 12 }]}>
+                <View style={{ flex: 1, paddingRight: 12 }}>
+                  <Text style={styles.toggleLabel}>Apply liquid glass for partner too</Text>
+                  <Text style={{ fontSize: 11.5, color: theme.textMuted, marginTop: 2 }}>
+                    Syncs these exact glass settings to your partner&apos;s screen
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={[styles.toggle, liquidGlass.syncPartner && styles.toggleOn]}
+                  onPress={() => updateGlass({ syncPartner: !liquidGlass.syncPartner })}
+                >
+                  <View style={[styles.toggleThumb, liquidGlass.syncPartner && styles.toggleThumbOn]} />
+                </TouchableOpacity>
+              </View>
+            </View>
+          );
+        })()}
       </View>
     );
   };
