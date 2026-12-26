@@ -315,6 +315,13 @@ export default function ChatScreen() {
   const ghostTextRef = useRef<string | null>(null);
   const typingUsernameRef = useRef<string | null>(null);
   const skipGhostFadeRef = useRef<boolean>(false);
+  const lastGhostSnapshotRef = useRef<{
+    text: string;
+    senderLabel: string;
+    fromRect: { x: number; y: number; w: number; h: number };
+    ts: number;
+  } | null>(null);
+  const sentHoldTimerRef = useRef<any>(null);
   const flatListScrollOffsetRef = useRef<number>(0);
   const chatStageRef = useRef<any>(null);
   const ghostPillRef = useRef<any>(null);
@@ -356,7 +363,37 @@ export default function ChatScreen() {
   const morphToRect = useSharedValue({ x: 0, y: 0, w: 0, h: 0 });
   const morphToRadius = useSharedValue(18);
 
+  const captureGhostPillSnapshot = useCallback(() => {
+    if (Platform.OS !== "web" || typeof document === "undefined") return null;
+    const text = ghostTextRef.current;
+    if (!text) return null;
+    const stageEl = document.querySelector('[data-chat-stage="true"]') as HTMLElement | null;
+    const pillEl = document.querySelector('[data-ghost-pill="true"]') as HTMLElement | null;
+    if (!stageEl || !pillEl) return null;
+    const sr = stageEl.getBoundingClientRect();
+    const pr = pillEl.getBoundingClientRect();
+    if (pr.width <= 10 || pr.height <= 10) return null;
+    const senderLabel =
+      typingUsernameRef.current ||
+      targetUserRef.current?.nickname ||
+      targetUserRef.current?.username ||
+      (name as string) ||
+      "Someone";
+    const snap = {
+      text,
+      senderLabel,
+      fromRect: { x: pr.left - sr.left, y: pr.top - sr.top, w: pr.width, h: pr.height },
+      ts: Date.now(),
+    };
+    lastGhostSnapshotRef.current = snap;
+    return snap;
+  }, [name]);
+
   const cancelMorph = useCallback(() => {
+    if (sentHoldTimerRef.current) {
+      clearTimeout(sentHoldTimerRef.current);
+      sentHoldTimerRef.current = null;
+    }
     if (morphSafetyTimerRef.current) {
       clearTimeout(morphSafetyTimerRef.current);
       morphSafetyTimerRef.current = null;
@@ -546,6 +583,7 @@ export default function ChatScreen() {
 
   useEffect(() => {
     return () => {
+      if (sentHoldTimerRef.current) clearTimeout(sentHoldTimerRef.current);
       if (morphSafetyTimerRef.current) clearTimeout(morphSafetyTimerRef.current);
       if (morphFinishTimerRef.current) clearTimeout(morphFinishTimerRef.current);
       if (morphRafRef.current) cancelAnimationFrame(morphRafRef.current);
@@ -2715,7 +2753,19 @@ export default function ChatScreen() {
             reply_to_id: payload.new.reply_to_id, reply_to_content: payload.new.reply_to_content, reply_to_sender: payload.new.reply_to_sender,
           };
           if (nm.sender_id !== user?.id) {
-            const activeGhost = ghostTextRef.current;
+            if (sentHoldTimerRef.current) {
+              clearTimeout(sentHoldTimerRef.current);
+              sentHoldTimerRef.current = null;
+            }
+            const liveSnap = captureGhostPillSnapshot();
+            const cachedSnap =
+              lastGhostSnapshotRef.current && Date.now() - lastGhostSnapshotRef.current.ts < 2000
+                ? lastGhostSnapshotRef.current
+                : null;
+            const morphSnap = liveSnap || cachedSnap;
+            lastGhostSnapshotRef.current = null;
+
+            const activeGhost = morphSnap?.text || null;
             const trimmedText = typeof nm.text === "string" ? nm.text.trim() : "";
             const looksLikeSingleEmoji = (() => {
               if (!trimmedText || trimmedText.length > 16) return false;
@@ -2732,6 +2782,7 @@ export default function ChatScreen() {
             const isDocLink = /^https?:\/\/\S+(\/chat-docs\/|\.(pdf|doc|docx|xls|xlsx|txt|zip|csv)(\?.*)?$)/i.test(trimmedText);
             const hasUrl = /https?:\/\/[^\s]+/i.test(trimmedText);
             const canMorph = Boolean(
+              morphSnap &&
               activeGhost &&
               (nm.type === "text" || !nm.type) &&
               flatListScrollOffsetRef.current <= 80 &&
@@ -2741,18 +2792,7 @@ export default function ChatScreen() {
               !hasUrl
             );
 
-            let capturedFrom: { x: number; y: number; w: number; h: number } | null = null;
-            if (canMorph && Platform.OS === "web" && typeof document !== "undefined") {
-              const stageEl = document.querySelector('[data-chat-stage="true"]') as HTMLElement | null;
-              const pillEl = document.querySelector('[data-ghost-pill="true"]') as HTMLElement | null;
-              if (stageEl && pillEl) {
-                const sr = stageEl.getBoundingClientRect();
-                const pr = pillEl.getBoundingClientRect();
-                if (pr.width > 10 && pr.height > 10) {
-                  capturedFrom = { x: pr.left - sr.left, y: pr.top - sr.top, w: pr.width, h: pr.height };
-                }
-              }
-            }
+            const capturedFrom = canMorph && morphSnap ? morphSnap.fromRect : null;
 
             if (canMorph && capturedFrom) {
               cancelMorph();
@@ -2791,7 +2831,7 @@ export default function ChatScreen() {
               const msgTextColor = loveMsg || mt.isAmoled ? "#ffffff" : (mt.themeId === "light" ? "#111111" : "#ffffff");
               const rawFont = nm.custom_font?.replace(":shimmer", "");
               const activeFont = (rawFont && rawFont !== "system" ? rawFont : null) || (cs?.font_family && cs.font_family !== "system" ? cs.font_family : undefined);
-              const senderLabel = typingUsernameRef.current || targetUserRef.current?.nickname || targetUserRef.current?.username || (name as string) || "Someone";
+              const senderLabel = morphSnap?.senderLabel || typingUsernameRef.current || targetUserRef.current?.nickname || targetUserRef.current?.username || (name as string) || "Someone";
 
               const from = capturedFrom;
               morphFromRect.value = from;
@@ -2827,7 +2867,7 @@ export default function ChatScreen() {
               // Hard safety net: never leave the real message bubble hidden
               morphSafetyTimerRef.current = setTimeout(() => {
                 cancelMorph();
-              }, 460);
+              }, 680);
 
               const measureAndLaunch = (attempt = 0) => {
                 if (!isMounted || typeof document === "undefined") {
@@ -2847,9 +2887,9 @@ export default function ChatScreen() {
                       h: br.height,
                     };
                     morphProgress.value = withSpring(1, {
-                      damping: 22,
-                      stiffness: 290,
-                      mass: 0.65,
+                      damping: 20,
+                      stiffness: 210,
+                      mass: 0.72,
                     });
                     morphFinishTimerRef.current = setTimeout(() => {
                       setMorphHiddenMsgId(null);
@@ -2861,11 +2901,11 @@ export default function ChatScreen() {
                           morphSafetyTimerRef.current = null;
                         }
                       });
-                    }, 300);
+                    }, 360);
                     return;
                   }
                 }
-                if (attempt < 3) {
+                if (attempt < 4) {
                   morphRafRef.current = requestAnimationFrame(() => measureAndLaunch(attempt + 1));
                 } else {
                   cancelMorph();
@@ -3178,14 +3218,36 @@ export default function ChatScreen() {
 
         // Explicit stop typing broadcast from sender (sent message, backspaced to empty, or blur)
         if (p.is_typing === false) {
-          setIsTyping(false);
-          setGhostText(null);
-          setTypingUsername(null);
           if (typingTimeoutRef.current) {
             clearTimeout(typingTimeoutRef.current);
             typingTimeoutRef.current = null;
           }
+          // Capture the ghost pill rect BEFORE clearing so the upcoming CDC INSERT can FLIP-morph seamlessly
+          // (stop_typing arrives via Broadcast ~150-500ms before Postgres CDC INSERT delivers the message)
+          const snap = captureGhostPillSnapshot();
+          if (p.reason === "sent" && snap) {
+            if (sentHoldTimerRef.current) clearTimeout(sentHoldTimerRef.current);
+            sentHoldTimerRef.current = setTimeout(() => {
+              sentHoldTimerRef.current = null;
+              setIsTyping(false);
+              setGhostText(null);
+              setTypingUsername(null);
+            }, 950);
+            return;
+          }
+          if (sentHoldTimerRef.current) {
+            clearTimeout(sentHoldTimerRef.current);
+            sentHoldTimerRef.current = null;
+          }
+          setIsTyping(false);
+          setGhostText(null);
+          setTypingUsername(null);
           return;
+        }
+
+        if (sentHoldTimerRef.current) {
+          clearTimeout(sentHoldTimerRef.current);
+          sentHoldTimerRef.current = null;
         }
 
         const tUser = targetUser?.nickname || targetUser?.display_name || targetUser?.username || name || "Partner";
@@ -4060,6 +4122,7 @@ export default function ChatScreen() {
             username: user.user_metadata?.username || myNicknameFromPartner || "Someone",
             is_typing: false,
             ghost_text: null,
+            ...(!curEdit ? { reason: "sent" } : {}),
           },
         });
       } catch (e) {}
