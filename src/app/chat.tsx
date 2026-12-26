@@ -359,9 +359,36 @@ export default function ChatScreen() {
   const [hasReplyLetter, setHasReplyLetter] = useState(false);
   const [pillLockedNotice, setPillLockedNotice] = useState<string | null>(null);
   const pillNoticeTimeoutRef = useRef<any>(null);
-  const isTargetOnline = targetUser && targetUser.updated_at 
-    ? Date.now() - new Date(targetUser.updated_at).getTime() < 45 * 1000 
-    : false;
+  const [presenceNow, setPresenceNow] = useState<number>(() => Date.now());
+  const [isPartnerPresent, setIsPartnerPresent] = useState<boolean>(false);
+  const partnerHeartbeatLocalRef = useRef<number>(0);
+
+  useEffect(() => {
+    const tick = () => {
+      if (AppState.currentState && AppState.currentState !== "active") return;
+      if (Platform.OS === "web" && typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      setPresenceNow(Date.now());
+    };
+    const timer = setInterval(tick, 15 * 1000);
+    const sub = AppState.addEventListener("change", (s) => { if (s === "active") tick(); });
+    if (Platform.OS === "web" && typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", tick);
+    }
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+      if (Platform.OS === "web" && typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", tick);
+      }
+    };
+  }, []);
+
+  const targetUpdatedMs = targetUser?.updated_at ? new Date(targetUser.updated_at).getTime() : 0;
+  const isTargetOnline = Boolean(
+    isPartnerPresent ||
+      (partnerHeartbeatLocalRef.current > 0 && presenceNow - partnerHeartbeatLocalRef.current < 70 * 1000) ||
+      (targetUpdatedMs > 0 && !isNaN(targetUpdatedMs) && presenceNow - targetUpdatedMs < 70 * 1000)
+  );
 
   const formatLastSeenText = (targetUserObj: any, isOnline: boolean) => {
     if (isOnline) return "Online";
@@ -369,7 +396,8 @@ export default function ChatScreen() {
     if (!lastActive) return "Offline";
 
     const activeDate = new Date(lastActive);
-    const now = new Date();
+    if (isNaN(activeDate.getTime())) return "Offline";
+    const now = new Date(presenceNow);
     const diffMs = Math.max(0, now.getTime() - activeDate.getTime());
     const diffMins = Math.floor(diffMs / (1000 * 60));
 
@@ -2540,7 +2568,41 @@ export default function ChatScreen() {
     };
     partnerLastReadRef.current = null;
     lastMarkedIncomingTsRef.current = 0;
+    partnerHeartbeatLocalRef.current = 0;
+    setIsPartnerPresent(false);
     fetchPartnerReadAtRef.current = fetchPartnerReadAt;
+
+    const isPresenceVisible = () => {
+      if (AppState.currentState && AppState.currentState !== "active") return false;
+      if (Platform.OS === "web" && typeof document !== "undefined" && document.visibilityState !== "visible") return false;
+      return true;
+    };
+
+    const fetchPartnerPresence = async () => {
+      const targetId = targetUserRef.current?.id;
+      if (!targetId || !isMounted) return;
+      try {
+        const { data: pRow, error: pErr } = await supabase
+          .from("profiles")
+          .select("updated_at")
+          .eq("id", targetId)
+          .maybeSingle();
+        if (pErr || !pRow?.updated_at || !isMounted) return;
+        const incomingMs = new Date(pRow.updated_at).getTime();
+        if (isNaN(incomingMs)) return;
+        setTargetUser((prev: any) => {
+          if (!prev || prev.id !== targetId) return prev;
+          const prevMs = prev.updated_at ? new Date(prev.updated_at).getTime() : 0;
+          if (prev.updated_at === pRow.updated_at || (!isNaN(prevMs) && incomingMs < prevMs)) return prev;
+          return { ...prev, updated_at: pRow.updated_at };
+        });
+        setPresenceNow(Date.now());
+      } catch {}
+    };
+
+    const presencePollTimer = setInterval(() => {
+      if (isPresenceVisible()) fetchPartnerPresence();
+    }, 30 * 1000);
 
     const pChannel = supabase.channel(`participants_${sessionToken}`)
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "chat_participants", filter: `chat_id=eq.${id}` }, (payload: any) => {
@@ -2602,13 +2664,31 @@ export default function ChatScreen() {
         if (payload.new && payload.new.id === user?.id) {
           setMyProfile((prev: any) => ({ ...prev, ...payload.new }));
         }
+        if (payload.new?.updated_at && payload.new.id === targetUserRef.current?.id) {
+          const prevUpdated = targetUserRef.current?.updated_at;
+          if (payload.new.updated_at !== prevUpdated) {
+            const incomingMs = new Date(payload.new.updated_at).getTime();
+            const prevMs = prevUpdated ? new Date(prevUpdated).getTime() : 0;
+            if (!isNaN(incomingMs) && (isNaN(prevMs) || incomingMs >= prevMs)) {
+              partnerHeartbeatLocalRef.current = Date.now();
+              setPresenceNow(Date.now());
+            }
+          }
+        }
         setTargetUser((prev: any) => {
-          if (prev && payload.new.id === prev.id) return { ...prev, updated_at: payload.new.updated_at };
+          if (prev && payload.new.id === prev.id && payload.new.updated_at) {
+            const prevMs = prev.updated_at ? new Date(prev.updated_at).getTime() : 0;
+            const nextMs = new Date(payload.new.updated_at).getTime();
+            if (!isNaN(nextMs) && (isNaN(prevMs) || nextMs >= prevMs)) {
+              return { ...prev, updated_at: payload.new.updated_at };
+            }
+          }
           return prev;
         });
       }).subscribe((status) => {
         if (status === "SUBSCRIBED" && isMounted) {
           fetchMsgs();
+          fetchPartnerPresence();
         }
       });
 
@@ -2628,7 +2708,23 @@ export default function ChatScreen() {
     if (existingBChannel) {
       try { supabase.removeChannel(existingBChannel); } catch (e) {}
     }
-    const tChannel = supabase.channel(broadcastTopic, { config: { broadcast: { self: false } } })
+    let wasPartnerPresent = false;
+    const tChannel = supabase.channel(broadcastTopic, { config: { broadcast: { self: false }, presence: { key: user.id } } })
+      .on("presence", { event: "sync" }, () => {
+        if (!isMounted) return;
+        const pState = tChannel.presenceState() || {};
+        const othersOnline = Object.keys(pState).some((k) => {
+          if (k === user.id) return false;
+          const metas = pState[k];
+          return Array.isArray(metas) && metas.length > 0;
+        });
+        setIsPartnerPresent(othersOnline);
+        if (wasPartnerPresent && !othersOnline) {
+          fetchPartnerPresence();
+        }
+        wasPartnerPresent = othersOnline;
+        setPresenceNow(Date.now());
+      })
       .on("broadcast", { event: "typing" }, (payload: any) => {
         const p = payload?.payload;
         if (!p || p.user_id === user.id) return;
@@ -2928,7 +3024,11 @@ export default function ChatScreen() {
       }).subscribe((status) => {
         if (status === "SUBSCRIBED" && user) {
           fetchPartnerReadAt();
+          fetchPartnerPresence();
           sendReadReceiptRef.current?.(true);
+          if (isPresenceVisible()) {
+            tChannel.track({ user_id: user.id, online_at: new Date().toISOString() }).catch(() => {});
+          }
           tChannel.send({
             type: "broadcast",
             event: "mood_ping",
@@ -2971,16 +3071,31 @@ export default function ChatScreen() {
 
     const handleWakeSync = () => {
       if (!isMounted) return;
+      setPresenceNow(Date.now());
       fetchMsgs();
       fetchPartnerReadAt();
+      fetchPartnerPresence();
+      if (isPresenceVisible()) {
+        tChannel.track({ user_id: user.id, online_at: new Date().toISOString() }).catch(() => {});
+      }
     };
 
     const wakeAppStateSub = AppState.addEventListener("change", (nextState) => {
-      if (nextState === "active") handleWakeSync();
+      if (nextState === "active") {
+        handleWakeSync();
+      } else {
+        tChannel.untrack().catch(() => {});
+      }
     });
 
     const handleVisibility = () => {
-      if (typeof document !== "undefined" && !document.hidden) handleWakeSync();
+      if (typeof document !== "undefined") {
+        if (!document.hidden) {
+          handleWakeSync();
+        } else {
+          tChannel.untrack().catch(() => {});
+        }
+      }
     };
 
     const handleSwMessage = (event: MessageEvent) => {
@@ -3002,6 +3117,7 @@ export default function ChatScreen() {
 
     return () => {
       isMounted = false;
+      clearInterval(presencePollTimer);
       fetchPartnerReadAtRef.current = null;
       wakeAppStateSub.remove();
       if (Platform.OS === "web" && typeof window !== "undefined") {
@@ -3020,6 +3136,9 @@ export default function ChatScreen() {
       groupTypersRef.current.forEach((v) => { if (v.timer) clearTimeout(v.timer); });
       groupTypersRef.current.clear();
       if (tChannel && user) {
+        try {
+          tChannel.untrack().catch(() => {});
+        } catch (e) {}
         try {
           tChannel.send({
             type: "broadcast",

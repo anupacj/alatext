@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { AppState, Platform } from 'react-native';
 import { supabase } from '../lib/supabase';
 import { Session } from '@supabase/supabase-js';
 import { useRouter, useSegments } from 'expo-router';
@@ -53,10 +54,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!session?.user) return;
     
-    // Heartbeat every 30 seconds for accurate presence
-    const heartbeat = setInterval(() => {
-      supabase.from('profiles').update({ updated_at: new Date().toISOString() }).eq('id', session.user.id).then();
-    }, 30 * 1000);
+    let lastHeartbeatMs = 0;
+    const isForeground = () => {
+      if (AppState.currentState && AppState.currentState !== 'active') return false;
+      if (Platform.OS === 'web' && typeof document !== 'undefined' && document.visibilityState !== 'visible') return false;
+      return true;
+    };
+    const sendHeartbeat = (force = false) => {
+      if (!force && !isForeground()) return;
+      const now = Date.now();
+      if (!force && now - lastHeartbeatMs < 5000) return;
+      lastHeartbeatMs = now;
+      supabase.from('profiles').update({ updated_at: new Date(now).toISOString() }).eq('id', session.user.id).then();
+    };
+
+    // Immediate heartbeat on session start + every 25s while foregrounded
+    sendHeartbeat(true);
+    const heartbeat = setInterval(() => sendHeartbeat(false), 25 * 1000);
+    const onForegroundHeartbeat = () => {
+      if (isForeground()) sendHeartbeat(false);
+    };
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') sendHeartbeat(false);
+    });
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.addEventListener('focus', onForegroundHeartbeat);
+      window.addEventListener('online', onForegroundHeartbeat);
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', onForegroundHeartbeat);
+      }
+    }
 
     // Sync device battery to cloud so partner can read it even when on different screens
     let batteryActive = true;
@@ -122,6 +149,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       batteryActive = false;
       clearInterval(heartbeat);
       clearInterval(batInterval);
+      appStateSub.remove();
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        window.removeEventListener('focus', onForegroundHeartbeat);
+        window.removeEventListener('online', onForegroundHeartbeat);
+        if (typeof document !== 'undefined') {
+          document.removeEventListener('visibilitychange', onForegroundHeartbeat);
+        }
+      }
       batteryMgr?.removeEventListener?.('levelchange', onBatChange);
       batteryMgr?.removeEventListener?.('chargingchange', onBatChange);
       try { supabase.removeChannel(syncChannel); } catch (e) {}
