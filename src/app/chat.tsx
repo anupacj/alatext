@@ -282,6 +282,35 @@ export default function ChatScreen() {
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [replyingTo, setReplyingTo] = useState<{ id: string; text: string; sender: string } | null>(null);
   const [isTyping, setIsTyping] = useState(false);
+  const [typingBannerHeight, setTypingBannerHeight] = useState(0);
+  const typingLift = useSharedValue(0);
+  const typingBannerProgress = useSharedValue(0);
+
+  useEffect(() => {
+    const targetLift = isTyping ? (typingBannerHeight > 0 ? typingBannerHeight + 10 : 48) : 0;
+    typingLift.value = withSpring(targetLift, {
+      damping: 18,
+      stiffness: 210,
+      mass: 0.7,
+    });
+    typingBannerProgress.value = withSpring(isTyping ? 1 : 0, {
+      damping: 16,
+      stiffness: 240,
+      mass: 0.65,
+    });
+  }, [isTyping, typingBannerHeight]);
+
+  const typingListAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: -typingLift.value }],
+  }));
+
+  const typingBannerAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: typingBannerProgress.value,
+    transform: [
+      { translateY: interpolate(typingBannerProgress.value, [0, 1], [12, 0]) },
+      { scale: interpolate(typingBannerProgress.value, [0, 1], [0.94, 1]) },
+    ],
+  }));
   const [typingUsername, setTypingUsername] = useState<string | null>(null);
   const [ghostText, setGhostText] = useState<string | null>(null);
   const [isGlassKeyboardOpen, setIsGlassKeyboardOpen] = useState(false);
@@ -5497,6 +5526,7 @@ export default function ChatScreen() {
             </Text>
           </View>
         ) : (
+          <Animated.View style={[{ flex: 1 }, typingListAnimatedStyle]}>
           <FlatList
             ref={flatListRef}
             data={messages}
@@ -5539,6 +5569,7 @@ export default function ChatScreen() {
               }, 100);
             }}
           />
+          </Animated.View>
         )}
 
         {Platform.OS === "web" && kbDebugText && (
@@ -5584,14 +5615,20 @@ export default function ChatScreen() {
               paddingBottom: isGlassKeyboardOpen ? 6 : 0,
             }}>
             {isTyping && (
-              <View style={[
+              <Animated.View
+                onLayout={(e) => {
+                  const h = Math.round(e.nativeEvent.layout.height);
+                  if (h > 0 && h !== typingBannerHeight) setTypingBannerHeight(h);
+                }}
+                style={[
                 styles.typingBanner,
                 isAmoled ? { backgroundColor: 'rgba(0,0,0,0.85)', borderColor: '#222' } :
                 showWallpaper ? { backgroundColor: 'rgba(20,20,30,0.65)', borderColor: 'rgba(255,255,255,0.12)' } :
                 theme.id === 'light' ? { backgroundColor: 'rgba(255,255,255,0.88)', borderColor: 'rgba(0,0,0,0.08)' } :
                 theme.id === 'pink' ? { backgroundColor: 'rgba(252,231,243,0.88)', borderColor: 'rgba(131,24,67,0.12)' } :
                 { backgroundColor: 'rgba(43,45,49,0.88)', borderColor: 'rgba(255,255,255,0.08)' },
-                ghostText ? { paddingVertical: 6, paddingHorizontal: 12 } : {}
+                ghostText ? { paddingVertical: 6, paddingHorizontal: 12 } : {},
+                typingBannerAnimatedStyle,
               ]}>
                 {ghostText ? (
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap", flex: 1 }}>
@@ -5644,7 +5681,7 @@ export default function ChatScreen() {
                     </Text>
                   </>
                 )}
-              </View>
+              </Animated.View>
             )}
 
             {uploadProgress.active && (
