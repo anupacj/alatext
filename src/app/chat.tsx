@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import {
-  StyleSheet, Text, View, FlatList, TextInput, TouchableOpacity,
+  StyleSheet, Text, View, FlatList, TextInput, TouchableOpacity, ScrollView,
   Image, SafeAreaView, KeyboardAvoidingView, Platform, Pressable,
   LayoutAnimation, UIManager, Modal, ActivityIndicator, PanResponder, Vibration,
   Animated as RNAnimated, Easing, Dimensions, useWindowDimensions, Keyboard, AppState,
@@ -282,24 +282,115 @@ export default function ChatScreen() {
 
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [replyingTo, setReplyingTo] = useState<{ id: string; text: string; sender: string } | null>(null);
+  const [displayedReply, setDisplayedReply] = useState<{ id: string; text: string; sender: string } | null>(null);
+  const [replyBannerHeight, setReplyBannerHeight] = useState(0);
+  const replyBannerProgress = useSharedValue(0);
+  const replyHideTimerRef = useRef<any>(null);
+
   const [isTyping, setIsTyping] = useState(false);
+  const [renderTypingBanner, setRenderTypingBanner] = useState(false);
   const [typingBannerHeight, setTypingBannerHeight] = useState(0);
+  const typingHideTimerRef = useRef<any>(null);
+  const ghostScrollRef = useRef<ScrollView>(null);
+  const typingMeasuredRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [ghostInnerWidth, setGhostInnerWidth] = useState<number>(0);
+
   const typingLift = useSharedValue(0);
   const typingBannerProgress = useSharedValue(0);
+  const typingBannerWidth = useSharedValue(0);
+  const typingBannerHeightAnim = useSharedValue(0);
+  const GHOST_MAX_HEIGHT = 160;
+  const PILL_CORNER_RADIUS = 23;
 
   useEffect(() => {
-    const targetLift = isTyping ? (typingBannerHeight > 0 ? typingBannerHeight + 10 : 48) : 0;
-    typingLift.value = withSpring(targetLift, {
-      damping: 18,
-      stiffness: 210,
+    if (typingHideTimerRef.current) {
+      clearTimeout(typingHideTimerRef.current);
+      typingHideTimerRef.current = null;
+    }
+    if (isTyping) {
+      setRenderTypingBanner(true);
+      typingBannerProgress.value = withSpring(1, {
+        damping: 16,
+        stiffness: 240,
+        mass: 0.65,
+      });
+    } else {
+      typingBannerProgress.value = withTiming(0, { duration: 160 });
+      typingHideTimerRef.current = setTimeout(() => {
+        setRenderTypingBanner(false);
+        typingMeasuredRef.current = { w: 0, h: 0 };
+        typingBannerWidth.value = 0;
+        typingBannerHeightAnim.value = 0;
+        setTypingBannerHeight(0);
+        setGhostInnerWidth(0);
+      }, 180);
+    }
+    return () => {
+      if (typingHideTimerRef.current) clearTimeout(typingHideTimerRef.current);
+    };
+  }, [isTyping]);
+
+  useEffect(() => {
+    if (replyHideTimerRef.current) {
+      clearTimeout(replyHideTimerRef.current);
+      replyHideTimerRef.current = null;
+    }
+    if (replyingTo) {
+      setDisplayedReply(replyingTo);
+      replyBannerProgress.value = withSpring(1, {
+        damping: 17,
+        stiffness: 250,
+        mass: 0.65,
+      });
+    } else {
+      replyBannerProgress.value = withTiming(0, { duration: 150 });
+      replyHideTimerRef.current = setTimeout(() => {
+        setDisplayedReply(null);
+        setReplyBannerHeight(0);
+      }, 170);
+    }
+    return () => {
+      if (replyHideTimerRef.current) clearTimeout(replyHideTimerRef.current);
+    };
+  }, [replyingTo]);
+
+  useEffect(() => {
+    const typingOffset = isTyping ? (typingBannerHeight > 0 ? typingBannerHeight + 10 : 48) : 0;
+    const replyOffset = replyingTo ? (replyBannerHeight > 0 ? replyBannerHeight + 8 : 54) : 0;
+    typingLift.value = withSpring(typingOffset + replyOffset, {
+      damping: 19,
+      stiffness: 220,
       mass: 0.7,
     });
-    typingBannerProgress.value = withSpring(isTyping ? 1 : 0, {
-      damping: 16,
-      stiffness: 240,
-      mass: 0.65,
-    });
-  }, [isTyping, typingBannerHeight]);
+  }, [isTyping, typingBannerHeight, replyingTo, replyBannerHeight]);
+
+  const handleTypingBannerMeasure = useCallback((e: any) => {
+    const rawW = Math.ceil(e.nativeEvent.layout.width) + 2;
+    const rawH = Math.ceil(e.nativeEvent.layout.height);
+    if (rawW <= 2 || rawH <= 0) return;
+    const clampedH = Math.min(rawH, GHOST_MAX_HEIGHT);
+    const prev = typingMeasuredRef.current;
+    if (Math.abs(prev.w - rawW) < 1 && Math.abs(prev.h - clampedH) < 1) return;
+    const isFirst = prev.w === 0 || prev.h === 0;
+    typingMeasuredRef.current = { w: rawW, h: clampedH };
+    setTypingBannerHeight(clampedH);
+    setGhostInnerWidth(rawW);
+    if (isFirst) {
+      typingBannerWidth.value = rawW;
+      typingBannerHeightAnim.value = clampedH;
+    } else {
+      typingBannerWidth.value = withSpring(rawW, {
+        damping: 20,
+        stiffness: 260,
+        mass: 0.65,
+      });
+      typingBannerHeightAnim.value = withSpring(clampedH, {
+        damping: 20,
+        stiffness: 260,
+        mass: 0.65,
+      });
+    }
+  }, []);
 
   const typingListAnimatedStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: -typingLift.value }],
@@ -307,9 +398,19 @@ export default function ChatScreen() {
 
   const typingBannerAnimatedStyle = useAnimatedStyle(() => ({
     opacity: typingBannerProgress.value,
+    ...(typingBannerWidth.value > 0 ? { width: typingBannerWidth.value } : {}),
+    ...(typingBannerHeightAnim.value > 0 ? { height: typingBannerHeightAnim.value } : {}),
     transform: [
       { translateY: interpolate(typingBannerProgress.value, [0, 1], [12, 0]) },
       { scale: interpolate(typingBannerProgress.value, [0, 1], [0.94, 1]) },
+    ],
+  }));
+
+  const replyBannerAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: replyBannerProgress.value,
+    transform: [
+      { translateY: interpolate(replyBannerProgress.value, [0, 1], [14, 0]) },
+      { scale: interpolate(replyBannerProgress.value, [0, 1], [0.95, 1]) },
     ],
   }));
   const [typingUsername, setTypingUsername] = useState<string | null>(null);
@@ -5849,75 +5950,117 @@ export default function ChatScreen() {
               paddingTop: 8,
               paddingBottom: isGlassKeyboardOpen ? 6 : 0,
             }}>
-            {isTyping && (
-              <Animated.View
-                onLayout={(e) => {
-                  const h = Math.round(e.nativeEvent.layout.height);
-                  if (h > 0 && h !== typingBannerHeight) setTypingBannerHeight(h);
-                }}
-                style={[
-                styles.typingBanner,
+            {renderTypingBanner && (() => {
+              const typerLabel = typingUsername || targetUser?.nickname || targetUser?.username || name || "Someone";
+              const ghostTextColor = isAmoled ? "#ffffff" : (theme.id === "light" || theme.id === "pink" ? "#333333" : "#ffffff");
+              const fontOverride = chatSettings?.font_family && chatSettings.font_family !== "system" ? { fontFamily: chatSettings.font_family } : {};
+              const bannerThemeStyle =
                 isAmoled ? { backgroundColor: 'rgba(0,0,0,0.85)', borderColor: '#222' } :
                 showWallpaper ? { backgroundColor: 'rgba(20,20,30,0.65)', borderColor: 'rgba(255,255,255,0.12)' } :
                 theme.id === 'light' ? { backgroundColor: 'rgba(255,255,255,0.88)', borderColor: 'rgba(0,0,0,0.08)' } :
                 theme.id === 'pink' ? { backgroundColor: 'rgba(252,231,243,0.88)', borderColor: 'rgba(131,24,67,0.12)' } :
-                { backgroundColor: 'rgba(43,45,49,0.88)', borderColor: 'rgba(255,255,255,0.08)' },
-                ghostText ? { paddingVertical: 6, paddingHorizontal: 12 } : {},
-                typingBannerAnimatedStyle,
-              ]}>
-                {ghostText ? (
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap", flex: 1 }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                      <Ghost size={14} color={theme.accent || "#a855f7"} />
-                      <Text style={[
-                        styles.typingText,
-                        { fontWeight: "700", color: theme.accent || "#a855f7" },
-                        chatSettings?.font_family && chatSettings.font_family !== "system" ? { fontFamily: chatSettings.font_family } : {}
-                      ]}>
-                        {typingUsername || targetUser?.nickname || targetUser?.username || name || "Someone"}:
-                      </Text>
-                    </View>
-                    <Text
-                      numberOfLines={2}
-                      ellipsizeMode="head"
-                      style={[
-                        styles.typingText,
-                        {
-                          color: isAmoled ? "#ffffff" : (theme.id === "light" || theme.id === "pink" ? "#333333" : "#ffffff"),
-                          fontStyle: "italic",
-                          opacity: 0.92,
-                          flexShrink: 1,
-                        },
-                        chatSettings?.font_family && chatSettings.font_family !== "system" ? { fontFamily: chatSettings.font_family } : {}
-                      ]}
-                    >
-                      "{ghostText}"
-                    </Text>
-                    <Text style={[styles.typingText, { color: isAmoled ? "#ffffff" : (theme.id === "light" || theme.id === "pink" ? "#333333" : "#ffffff") }]}>
-                      <SendingDots />
-                    </Text>
+                { backgroundColor: 'rgba(43,45,49,0.88)', borderColor: 'rgba(255,255,255,0.08)' };
+              const padStyle = ghostText ? { paddingVertical: 8, paddingHorizontal: 14 } : { paddingVertical: 7, paddingHorizontal: 16 };
+              return (
+                <View style={{ position: "relative", alignSelf: "flex-start", maxWidth: "100%" }}>
+                  {/* Hidden natural-size measurer so visible pill springs smoothly per letter/line */}
+                  <View
+                    pointerEvents="none"
+                    onLayout={handleTypingBannerMeasure}
+                    style={[
+                      styles.typingBanner,
+                      padStyle,
+                      {
+                        position: "absolute",
+                        top: 0,
+                        left: 0,
+                        opacity: 0,
+                        maxWidth: "100%",
+                        zIndex: -1,
+                      },
+                    ]}
+                  >
+                    {ghostText ? (
+                      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, flexShrink: 1 }}>
+                        <View style={{ paddingTop: 2 }}>
+                          <Ghost size={14} color={theme.accent || "#a855f7"} />
+                        </View>
+                        <Text style={[styles.typingText, { flexShrink: 1, lineHeight: 19 }, fontOverride]}>
+                          <Text style={{ fontWeight: "700" }}>{typerLabel}: </Text>
+                          <Text style={{ fontStyle: "italic" }}>"{ghostText}"</Text>
+                          <Text> ...</Text>
+                        </Text>
+                      </View>
+                    ) : (
+                      <View style={{ flexDirection: "row", alignItems: "center" }}>
+                        <Text style={[styles.typingText, { lineHeight: 19 }, fontOverride]}>
+                          {`${typerLabel} is typing ...`}
+                        </Text>
+                      </View>
+                    )}
                   </View>
-                ) : (
-                  <>
-                    <ShinyText
-                      text={`${typingUsername || targetUser?.nickname || targetUser?.username || name || "Someone"} is typing`}
-                      speed={2}
-                      color={isAmoled ? "#aaaaaa" : (theme.id === "light" ? "#4b5563" : "#d1d5db")}
-                      shineColor={isAmoled ? "#ffffff" : (theme.id === "light" ? "#111827" : "#ffffff")}
-                      spread={120}
-                      style={[
-                        styles.typingText,
-                        { color: isAmoled ? "#ffffff" : (theme.id === "light" || theme.id === "pink" ? "#333333" : "#ffffff") },
-                        chatSettings?.font_family && chatSettings.font_family !== "system" ? { fontFamily: chatSettings.font_family } : {}
-                      ]}
-                    />
-                    <Text style={[styles.typingText, { color: isAmoled ? "#ffffff" : (theme.id === "light" || theme.id === "pink" ? "#333333" : "#ffffff") }]}>
-                      <SendingDots />
-                    </Text>
-                  </>
-                )}
-              </Animated.View>
-            )}
+
+                  <Animated.View
+                    style={[
+                      styles.typingBanner,
+                      bannerThemeStyle,
+                      padStyle,
+                      {
+                        borderRadius: PILL_CORNER_RADIUS,
+                        overflow: "hidden",
+                        maxHeight: GHOST_MAX_HEIGHT,
+                        maxWidth: "100%",
+                        alignItems: ghostText ? "flex-start" : "center",
+                      },
+                      typingBannerAnimatedStyle,
+                    ]}
+                  >
+                    {ghostText ? (
+                      <ScrollView
+                        ref={ghostScrollRef}
+                        nestedScrollEnabled
+                        showsVerticalScrollIndicator={false}
+                        onContentSizeChange={() => ghostScrollRef.current?.scrollToEnd({ animated: true })}
+                        style={{
+                          maxHeight: GHOST_MAX_HEIGHT - 16,
+                          ...(ghostInnerWidth > 32 ? { width: ghostInnerWidth - 30 } : {}),
+                        }}
+                        contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}
+                      >
+                        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, flexShrink: 1 }}>
+                          <View style={{ paddingTop: 2 }}>
+                            <Ghost size={14} color={theme.accent || "#a855f7"} />
+                          </View>
+                          <Text style={[styles.typingText, { flexShrink: 1, lineHeight: 19 }, fontOverride]}>
+                            <Text style={{ fontWeight: "700", color: theme.accent || "#a855f7" }}>
+                              {typerLabel}:{" "}
+                            </Text>
+                            <Text style={{ color: ghostTextColor, fontStyle: "italic", opacity: 0.92 }}>
+                              "{ghostText}"
+                            </Text>
+                            <Text style={{ color: ghostTextColor }}> <SendingDots /></Text>
+                          </Text>
+                        </View>
+                      </ScrollView>
+                    ) : (
+                      <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0 }}>
+                        <ShinyText
+                          text={`${typerLabel} is typing`}
+                          speed={2}
+                          color={isAmoled ? "#aaaaaa" : (theme.id === "light" ? "#4b5563" : "#d1d5db")}
+                          shineColor={isAmoled ? "#ffffff" : (theme.id === "light" ? "#111827" : "#ffffff")}
+                          spread={120}
+                          style={[styles.typingText, { color: ghostTextColor, lineHeight: 19 }, fontOverride]}
+                        />
+                        <Text style={[styles.typingText, { color: ghostTextColor, lineHeight: 19 }]}>
+                          <SendingDots />
+                        </Text>
+                      </View>
+                    )}
+                  </Animated.View>
+                </View>
+              );
+            })()}
 
             {uploadProgress.active && (
               <View style={[
@@ -5948,32 +6091,39 @@ export default function ChatScreen() {
               </View>
             )}
 
-            {replyingTo && (
-              <View style={[
-                styles.replyBanner,
-                isAmoled ? { backgroundColor: 'rgba(0,0,0,0.85)', borderColor: '#222' } :
-                showWallpaper ? { backgroundColor: 'rgba(20,20,30,0.5)', borderColor: 'rgba(255,255,255,0.18)' } :
-                theme.id === 'light' ? { backgroundColor: 'rgba(255,255,255,0.88)', borderColor: 'rgba(0,0,0,0.08)' } :
-                theme.id === 'pink' ? { backgroundColor: 'rgba(252,231,243,0.88)', borderColor: 'rgba(131,24,67,0.12)' } :
-                { backgroundColor: 'rgba(43,45,49,0.88)', borderColor: 'rgba(255,255,255,0.08)' }
-              ]}>
+            {displayedReply && (
+              <Animated.View
+                onLayout={(e) => {
+                  const h = Math.round(e.nativeEvent.layout.height);
+                  if (h > 0 && h !== replyBannerHeight) setReplyBannerHeight(h);
+                }}
+                style={[
+                  styles.replyBanner,
+                  isAmoled ? { backgroundColor: 'rgba(0,0,0,0.85)', borderColor: '#222' } :
+                  showWallpaper ? { backgroundColor: 'rgba(20,20,30,0.5)', borderColor: 'rgba(255,255,255,0.18)' } :
+                  theme.id === 'light' ? { backgroundColor: 'rgba(255,255,255,0.88)', borderColor: 'rgba(0,0,0,0.08)' } :
+                  theme.id === 'pink' ? { backgroundColor: 'rgba(252,231,243,0.88)', borderColor: 'rgba(131,24,67,0.12)' } :
+                  { backgroundColor: 'rgba(43,45,49,0.88)', borderColor: 'rgba(255,255,255,0.08)' },
+                  replyBannerAnimatedStyle,
+                ]}
+              >
                 <TouchableOpacity
                   style={[{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: 8 }, Platform.OS === 'web' && ({ cursor: 'pointer' } as any)]}
                   activeOpacity={0.7}
-                  onPress={() => scrollToAndHighlightMessage(replyingTo.id)}
+                  onPress={() => scrollToAndHighlightMessage(displayedReply.id)}
                 >
-                  <Reply size={16} color={isAmoled ? "#ffffff" : theme.accent} style={{ marginRight: 8 }} />
+                  <Reply size={16} color={isAmoled ? "#ffffff" : theme.accent} style={{ marginRight: 10 }} />
                   <View style={{ flex: 1 }}>
-                    <Text style={[styles.replyBannerSender, { color: theme.accent }, chatSettings?.font_family && chatSettings.font_family !== "system" ? { fontFamily: chatSettings.font_family } : {}]}>{replyingTo.sender}</Text>
-                    {replyingTo.text?.startsWith("http") ? (
-                      <Image source={{ uri: replyingTo.text }} style={{ width: 32, height: 32, borderRadius: 4, marginTop: 4 }} resizeMode="cover" />
+                    <Text style={[styles.replyBannerSender, { color: theme.accent }, chatSettings?.font_family && chatSettings.font_family !== "system" ? { fontFamily: chatSettings.font_family } : {}]}>{displayedReply.sender}</Text>
+                    {displayedReply.text?.startsWith("http") ? (
+                      <Image source={{ uri: displayedReply.text }} style={{ width: 32, height: 32, borderRadius: 8, marginTop: 4 }} resizeMode="cover" />
                     ) : (
-                      <Text style={[styles.replyBannerText, { color: isAmoled ? "#aaaaaa" : theme.textMuted }]} numberOfLines={1}>{replyingTo.text}</Text>
+                      <Text style={[styles.replyBannerText, { color: isAmoled ? "#aaaaaa" : theme.textMuted }]} numberOfLines={1}>{displayedReply.text}</Text>
                     )}
                   </View>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => setReplyingTo(null)}><X size={20} color={isAmoled ? "#888888" : theme.textMuted} /></TouchableOpacity>
-              </View>
+              </Animated.View>
             )}
 
             {editingMsgId && (
@@ -7359,7 +7509,7 @@ const createStyles = (isAmoled: boolean, theme: any, isDesktop: boolean = false)
     alignItems: "center",
     paddingHorizontal: 16,
     paddingVertical: 7,
-    borderRadius: 9999,
+    borderRadius: 23,
     marginBottom: 8,
     marginLeft: 4,
     borderWidth: 1,
@@ -7402,12 +7552,12 @@ const createStyles = (isAmoled: boolean, theme: any, isDesktop: boolean = false)
   replyBanner: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 23,
     marginBottom: 6,
-    borderLeftWidth: 3,
     borderWidth: 1,
+    overflow: "hidden",
     backdropFilter: "blur(20px)",
     WebkitBackdropFilter: "blur(20px)",
   } as any,
