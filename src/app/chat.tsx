@@ -8318,11 +8318,12 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
     )
   ).current;
 
-  // Smooth springy message entrance
-  const scaleX = useSharedValue(isLiveEntrance ? (item.isMe ? 0.93 : 0.94) : 1);
-  const scaleY = useSharedValue(isLiveEntrance ? (item.isMe ? 0.93 : 0.94) : 1);
-  const translateY = useSharedValue(isLiveEntrance ? (item.isMe ? 22 : 18) : 0);
-  const opacity = useSharedValue(isLiveEntrance ? 0 : 1);
+  // Sleek rubbery bubble sending physics:
+  // Starts collapsed into a small rubber bead / capsule at the origin corner (bottom right for sent, bottom left for received)
+  const scaleX = useSharedValue(isLiveEntrance ? (item.isMe ? 0.38 : 0.6) : 1);
+  const scaleY = useSharedValue(isLiveEntrance ? (item.isMe ? 0.22 : 0.4) : 1);
+  const translateY = useSharedValue(isLiveEntrance ? (item.isMe ? 38 : 24) : 0);
+  const opacity = useSharedValue(isLiveEntrance ? 0.5 : 1);
   const highlightAnim = useSharedValue(0);
 
   useEffect(() => {
@@ -8442,19 +8443,33 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
 
   useEffect(() => {
     if (isLiveEntrance) {
-      const scaleSpring = item.isMe
-        ? { damping: 18, stiffness: 290, mass: 0.68 }
-        : { damping: 18, stiffness: 260, mass: 0.7 };
-      const moveSpring = item.isMe
-        ? { damping: 19, stiffness: 270, mass: 0.7 }
-        : { damping: 19, stiffness: 250, mass: 0.72 };
-      scaleX.value = withSpring(1, scaleSpring);
-      scaleY.value = withSpring(1, scaleSpring);
-      translateY.value = withSpring(0, moveSpring);
-      opacity.value = withTiming(1, {
-        duration: item.isMe ? 150 : 165,
-        easing: ReanimatedEasing.out(ReanimatedEasing.quad),
-      });
+      if (item.isMe) {
+        // 1. Rocket stretch: stretches vertically as it shoots upward from the input bar
+        scaleY.value = withSequence(
+          withTiming(1.22, { duration: 90 }),
+          withSpring(1, { damping: 13, stiffness: 210, mass: 0.85 })
+        );
+        // 2. Narrows horizontally during upward flight, then squashes out on impact with rubber rebound
+        scaleX.value = withSequence(
+          withTiming(0.86, { duration: 90 }),
+          withSpring(1, { damping: 13, stiffness: 210, mass: 0.85 })
+        );
+        // 3. Elastic upward translation with slight cushion
+        translateY.value = withSpring(0, { damping: 14, stiffness: 220, mass: 0.85 });
+        opacity.value = withTiming(1, { duration: 80 });
+      } else {
+        // Incoming message pop
+        scaleY.value = withSequence(
+          withTiming(1.15, { duration: 90 }),
+          withSpring(1, { damping: 15, stiffness: 230, mass: 0.85 })
+        );
+        scaleX.value = withSequence(
+          withTiming(0.92, { duration: 90 }),
+          withSpring(1, { damping: 15, stiffness: 230, mass: 0.85 })
+        );
+        translateY.value = withSpring(0, { damping: 15, stiffness: 230, mass: 0.85 });
+        opacity.value = withTiming(1, { duration: 80 });
+      }
     }
   }, [isLiveEntrance, item.isMe, scaleX, scaleY, translateY, opacity]);
 
