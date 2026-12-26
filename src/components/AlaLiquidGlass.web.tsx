@@ -3,7 +3,8 @@ import type { ViewStyle } from 'react-native';
 import type { GlassOptics } from './liquid-glass/glass-layer';
 import type { GlassSurface } from './liquid-glass/glass-surface';
 import {
-  DEFAULT_LIQUID_GLASS,
+  DEFAULT_LIQUID_GLASS_DARK,
+  DEFAULT_LIQUID_GLASS_LIGHT,
   normalizeLiquidGlass,
   type AlaLiquidGlassSettings,
 } from '../lib/liquidGlassSettings';
@@ -233,20 +234,30 @@ const ALA_GLASS_CSS = `
   border-radius:inherit;
   pointer-events:none;
   z-index:0;
-  padding:1.5px;
-  opacity:var(--lg-rim-alpha, 1);
+  padding:1px;
+  opacity:var(--lg-rim-alpha, 0.55);
   background:linear-gradient(
     145deg,
-    rgba(255,255,255,0.78) 0%,
-    rgba(255,255,255,0.24) 26%,
-    rgba(255,255,255,0.03) 50%,
-    rgba(255,255,255,0.18) 74%,
-    rgba(255,255,255,0.58) 100%
+    rgba(255,255,255,0.28) 0%,
+    rgba(255,255,255,0.03) 26%,
+    rgba(255,255,255,0) 52%,
+    rgba(255,255,255,0.03) 76%,
+    rgba(255,255,255,0.14) 100%
   );
   -webkit-mask:linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite:xor;
   mask:linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   mask-composite:exclude;
+}
+[data-glass-host][data-ala-glass-tone="light"] > [data-ala-glass-rim]{
+  background:linear-gradient(
+    145deg,
+    rgba(255,255,255,0.68) 0%,
+    rgba(255,255,255,0.12) 26%,
+    rgba(255,255,255,0.02) 52%,
+    rgba(255,255,255,0.10) 76%,
+    rgba(255,255,255,0.40) 100%
+  );
 }
 [data-glass-host] > [data-ala-glass-glare]{
   position:absolute;
@@ -254,12 +265,12 @@ const ALA_GLASS_CSS = `
   border-radius:inherit;
   pointer-events:none;
   z-index:0;
-  opacity:calc(var(--lg-glare-opacity, 0) * var(--lg-rim-alpha, 1));
+  opacity:calc(var(--lg-glare-opacity, 0) * var(--lg-rim-alpha, 0.55));
   transition:opacity 0.24s ease;
   background:radial-gradient(
     120px circle at var(--lg-x, 50%) var(--lg-y, 20%),
-    rgba(255,255,255,0.34) 0%,
-    rgba(255,255,255,0.08) 44%,
+    rgba(255,255,255,0.22) 0%,
+    rgba(255,255,255,0.05) 44%,
     rgba(255,255,255,0) 72%
   );
 }
@@ -269,12 +280,21 @@ const ALA_GLASS_CSS = `
   border-radius:inherit;
   pointer-events:none;
   z-index:0;
-  opacity:var(--lg-rim-alpha, 1);
+  opacity:var(--lg-rim-alpha, 0.55);
   background:linear-gradient(
     180deg,
-    rgba(255,255,255,0.2) 0%,
-    rgba(255,255,255,0.05) 26%,
-    rgba(255,255,255,0) 56%,
+    rgba(255,255,255,0.10) 0%,
+    rgba(255,255,255,0.02) 28%,
+    rgba(255,255,255,0) 58%,
+    rgba(255,255,255,0.03) 100%
+  );
+}
+[data-glass-host][data-ala-glass-tone="light"] > [data-ala-glass-sheen]{
+  background:linear-gradient(
+    180deg,
+    rgba(255,255,255,0.26) 0%,
+    rgba(255,255,255,0.06) 28%,
+    rgba(255,255,255,0) 58%,
     rgba(255,255,255,0.08) 100%
   );
 }
@@ -305,11 +325,11 @@ export function AlaGlassProvider({
  * Mount as the FIRST child of any host carrying `alaGlassHostProps` and `alaGlassHostStyle`.
  */
 export function AlaGlassLayer({
-  tint = DEFAULT_LIQUID_GLASS.tint,
-  blur = DEFAULT_LIQUID_GLASS.frost,
-  thickness = DEFAULT_LIQUID_GLASS.thickness,
-  saturation = DEFAULT_LIQUID_GLASS.saturation,
-  rimShine = DEFAULT_LIQUID_GLASS.rimShine,
+  tint = DEFAULT_LIQUID_GLASS_DARK.tint,
+  blur = DEFAULT_LIQUID_GLASS_DARK.frost,
+  thickness = DEFAULT_LIQUID_GLASS_DARK.thickness,
+  saturation = DEFAULT_LIQUID_GLASS_DARK.saturation,
+  rimShine = DEFAULT_LIQUID_GLASS_DARK.rimShine,
   floating = false,
   swell = false,
   disabled = false,
@@ -322,8 +342,8 @@ export function AlaGlassLayer({
 
   const [r, g, b] = parseRgbString(optics?.tintColor);
   const isLightTint = 0.2126 * r + 0.7152 * g + 0.0722 * b > 175;
-  const refraction = clamp(optics?.refraction ?? DEFAULT_LIQUID_GLASS.refraction, 0, 3);
-  const dispersion = clamp(optics?.dispersion ?? DEFAULT_LIQUID_GLASS.dispersion, 0, 1);
+  const refraction = clamp(optics?.refraction ?? DEFAULT_LIQUID_GLASS_DARK.refraction, 0, 3);
+  const dispersion = clamp(optics?.dispersion ?? DEFAULT_LIQUID_GLASS_DARK.dispersion, 0, 1);
   const effectiveThickness = clamp(thickness, 0.15, 1);
   const effectiveTint = clamp(tint, 0, 0.65);
   const effectiveBlur = clamp(blur, 0, 24);
@@ -341,6 +361,7 @@ export function AlaGlassLayer({
     if (disabled) {
       host.removeAttribute('data-ala-glass-ready');
       host.removeAttribute('data-ala-glass-swell');
+      host.removeAttribute('data-ala-glass-tone');
       host.style.removeProperty('--lg-bg');
       host.style.removeProperty('--lg-shadow');
       host.style.removeProperty('--lg-backdrop');
@@ -350,21 +371,19 @@ export function AlaGlassLayer({
       return;
     }
 
+    host.setAttribute('data-ala-glass-tone', isLightTint ? 'light' : 'dark');
     if (swell) host.setAttribute('data-ala-glass-swell', '1');
     else host.removeAttribute('data-ala-glass-swell');
 
+    // Feathered Apple-style internal glass depth — NO chalky white wireframe outline.
     const rimBoost = effectiveRim;
-    const topAlpha = clamp((isLightTint ? 0.85 : 0.5) * rimBoost, 0, 0.95);
-    const botAlpha = clamp((isLightTint ? 0.36 : 0.16) * rimBoost, 0, 0.6);
-    const innerGlow = clamp((isLightTint ? 0.2 : 0.09) * rimBoost, 0, 0.4);
     const shadowSpread = floating ? 22 : 16;
+    const innerShadow = isLightTint
+      ? `inset 0 1px 1px rgba(255,255,255,${clamp(0.45 * rimBoost, 0, 0.72).toFixed(3)}), inset 0 -1px 1px rgba(255,255,255,${clamp(0.18 * rimBoost, 0, 0.35).toFixed(3)}), inset 0 0 ${shadowSpread}px rgba(255,255,255,${clamp(0.14 * rimBoost, 0, 0.28).toFixed(3)})`
+      : `inset 0 1px 1px rgba(255,255,255,${clamp(0.16 * rimBoost, 0, 0.28).toFixed(3)}), inset 0 -1px 1px rgba(0,0,0,0.22), inset 0 0 ${shadowSpread}px rgba(255,255,255,${clamp(0.04 * rimBoost, 0, 0.1).toFixed(3)})`;
 
-    // Pure inset specular bevels inside the clipped capsule (zero outer square bleed).
     host.style.setProperty('--lg-bg', `rgba(${r}, ${g}, ${b}, ${effectiveTint})`);
-    host.style.setProperty(
-      '--lg-shadow',
-      `inset 0 1.25px 0.5px rgba(255,255,255,${topAlpha.toFixed(3)}), inset 0 -1px 0.5px rgba(255,255,255,${botAlpha.toFixed(3)}), inset 0 0 ${shadowSpread}px rgba(255,255,255,${innerGlow.toFixed(3)})`
-    );
+    host.style.setProperty('--lg-shadow', innerShadow);
     host.style.setProperty('--lg-rim-alpha', rimBoost.toFixed(2));
     host.setAttribute('data-ala-glass-ready', '1');
 
@@ -622,16 +641,18 @@ export function getChatChromeGlass(
   showWallpaper: boolean,
   rawSettings?: Partial<AlaLiquidGlassSettings> | null
 ): AlaGlassConfig {
-  const s = normalizeLiquidGlass(rawSettings ?? DEFAULT_LIQUID_GLASS);
+  const isLightSurface = !isAmoled && !showWallpaper && (themeId === 'light' || themeId === 'pink');
+  const fallback = isLightSurface ? DEFAULT_LIQUID_GLASS_LIGHT : DEFAULT_LIQUID_GLASS_DARK;
+  const s = normalizeLiquidGlass(rawSettings, fallback);
   const tintColor = isAmoled
-    ? 'rgb(0, 0, 0)'
+    ? 'rgb(10, 10, 14)'
     : showWallpaper
-      ? 'rgb(20, 20, 30)'
+      ? 'rgb(22, 24, 30)'
       : themeId === 'light'
         ? 'rgb(255, 255, 255)'
         : themeId === 'pink'
           ? 'rgb(252, 231, 243)'
-          : 'rgb(43, 45, 49)';
+          : 'rgb(30, 32, 38)';
 
   return {
     surface: 'liquid',

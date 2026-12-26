@@ -3,7 +3,8 @@ import type { ViewStyle } from 'react-native';
 import type { GlassOptics } from './liquid-glass/glass-layer';
 import type { GlassSurface } from './liquid-glass/glass-surface';
 import {
-  DEFAULT_LIQUID_GLASS,
+  DEFAULT_LIQUID_GLASS_DARK,
+  DEFAULT_LIQUID_GLASS_LIGHT,
   normalizeLiquidGlass,
   type AlaLiquidGlassSettings,
 } from '../lib/liquidGlassSettings';
@@ -57,16 +58,18 @@ export function getChatChromeGlass(
   showWallpaper: boolean,
   rawSettings?: Partial<AlaLiquidGlassSettings> | null
 ): AlaGlassConfig {
-  const s = normalizeLiquidGlass(rawSettings ?? DEFAULT_LIQUID_GLASS);
+  const isLightSurface = !isAmoled && !showWallpaper && (themeId === 'light' || themeId === 'pink');
+  const fallback = isLightSurface ? DEFAULT_LIQUID_GLASS_LIGHT : DEFAULT_LIQUID_GLASS_DARK;
+  const s = normalizeLiquidGlass(rawSettings, fallback);
   const tintColor = isAmoled
-    ? 'rgb(0, 0, 0)'
+    ? 'rgb(10, 10, 14)'
     : showWallpaper
-      ? 'rgb(20, 20, 30)'
+      ? 'rgb(22, 24, 30)'
       : themeId === 'light'
         ? 'rgb(255, 255, 255)'
         : themeId === 'pink'
           ? 'rgb(252, 231, 243)'
-          : 'rgb(43, 45, 49)';
+          : 'rgb(30, 32, 38)';
 
   return {
     surface: 'liquid',

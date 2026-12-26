@@ -21,7 +21,8 @@ import {
   getChatChromeGlass,
 } from "./AlaLiquidGlass";
 import {
-  DEFAULT_LIQUID_GLASS,
+  DEFAULT_LIQUID_GLASS_DARK,
+  DEFAULT_LIQUID_GLASS_LIGHT,
   LIQUID_GLASS_PRESETS,
   normalizeLiquidGlass,
   type AlaLiquidGlassSettings,
@@ -336,7 +337,10 @@ export default function ChatSettingsModal({
   const [bubbleScale, setBubbleScale] = useState<number>(() => Number(currentSettings?.bubble_scale) || 1);
   const [syncBubbleScaleWithPartner, setSyncBubbleScaleWithPartner] = useState<boolean>(!!currentSettings?.bubble_scale_sync_partner);
   const [liquidGlass, setLiquidGlass] = useState<AlaLiquidGlassSettings>(() =>
-    normalizeLiquidGlass(currentSettings?.liquid_glass)
+    normalizeLiquidGlass(
+      currentSettings?.liquid_glass,
+      theme.id === "light" || theme.id === "pink" ? DEFAULT_LIQUID_GLASS_LIGHT : DEFAULT_LIQUID_GLASS_DARK
+    )
   );
   const [gradientEnabled, setGradientEnabled] = useState(currentSettings?.bubble_gradient_enabled || false);
   const [gradientColor2, setGradientColor2] = useState(currentSettings?.bubble_gradient_color2 || "#a78bfa");
@@ -1122,7 +1126,6 @@ export default function ChatSettingsModal({
         nickname: partnerNickname || null,
         custom_avatar_url: myChatAvatar,
         wallpaper_deck: finalDeck,
-        updated_at: new Date().toISOString(),
       };
 
       try {
@@ -1855,9 +1858,13 @@ export default function ChatSettingsModal({
                 <Text style={styles.sectionTitle}>Liquid glass</Text>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
                   <TouchableOpacity
-                    onPress={() =>
-                      setLiquidGlass((prev) => ({ ...DEFAULT_LIQUID_GLASS, syncPartner: prev.syncPartner }))
-                    }
+                    onPress={() => {
+                      const def =
+                        theme.id === "light" || theme.id === "pink"
+                          ? DEFAULT_LIQUID_GLASS_LIGHT
+                          : DEFAULT_LIQUID_GLASS_DARK;
+                      setLiquidGlass((prev) => ({ ...def, syncPartner: prev.syncPartner }));
+                    }}
                     style={{
                       flexDirection: "row",
                       alignItems: "center",
@@ -1977,20 +1984,21 @@ export default function ChatSettingsModal({
               )}
 
               {/* One-tap Glass Presets */}
-              <View style={[styles.shapeRow, { marginBottom: 12 }]}>
+              <View style={[styles.shapeRow, { marginBottom: 12, flexWrap: "wrap" }]}>
                 {LIQUID_GLASS_PRESETS.map((preset) => {
                   const isActive =
                     liquidGlass.enabled &&
                     Math.abs(liquidGlass.refraction - (preset.values.refraction ?? 0)) < 0.08 &&
                     Math.abs(liquidGlass.frost - (preset.values.frost ?? 0)) <= 1 &&
-                    Math.abs(liquidGlass.dispersion - (preset.values.dispersion ?? 0)) < 0.08;
+                    Math.abs(liquidGlass.dispersion - (preset.values.dispersion ?? 0)) < 0.08 &&
+                    Math.abs(liquidGlass.tint - (preset.values.tint ?? 0)) < 0.03;
                   return (
                     <TouchableOpacity
                       key={preset.id}
                       style={[
                         styles.shapeBtn,
                         isActive && styles.shapeBtnSelected,
-                        { minHeight: 38, paddingVertical: 8, justifyContent: "center" },
+                        { minWidth: "30%", minHeight: 36, paddingVertical: 7, justifyContent: "center" },
                       ]}
                       onPress={() => updateGlass(preset.values)}
                     >
