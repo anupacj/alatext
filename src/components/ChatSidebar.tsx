@@ -123,6 +123,7 @@ export default function ChatSidebar({ activeChatId, onSelectChat, onToggleCollap
             chat_participants (
               user_id,
               nickname,
+              last_read_at,
               profiles ( username, display_name, avatar_url )
             )
           )
@@ -141,13 +142,15 @@ export default function ChatSidebar({ activeChatId, onSelectChat, onToggleCollap
 
       const { data: allLastMsgs } = await supabase
         .from("messages")
-        .select("chat_id, content, type, created_at")
+        .select("chat_id, sender_id, content, type, created_at")
         .in("chat_id", chatIds)
         .order("created_at", { ascending: false });
 
+      const HIDDEN_MSG_TYPES = new Set(["wallpaper_deck", "chat_avatar", "msg_edit", "alert", "deleted"]);
       const lastMsgMap: Record<string, any> = {};
       if (allLastMsgs) {
         for (const msg of allLastMsgs) {
+          if (HIDDEN_MSG_TYPES.has(msg.type)) continue;
           if (!lastMsgMap[msg.chat_id]) {
             lastMsgMap[msg.chat_id] = msg;
           }
@@ -182,10 +185,35 @@ export default function ChatSidebar({ activeChatId, onSelectChat, onToggleCollap
           ? new Date(lastMsg.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
           : "";
 
+        const isMe = Boolean(lastMsg && lastMsg.sender_id === user.id);
+        const lastMsgTimestamp = lastMsg ? new Date(lastMsg.created_at).getTime() : 0;
+        const validLastMsgTs = !isNaN(lastMsgTimestamp) ? lastMsgTimestamp : 0;
+
+        let partnerLastReadAt: string | null = null;
+        let partnerLastReadTs = 0;
+        if (chat.chat_participants) {
+          for (const p of chat.chat_participants) {
+            if (p.user_id === user.id || !p.last_read_at) continue;
+            const ts = new Date(p.last_read_at).getTime();
+            if (!isNaN(ts) && ts > partnerLastReadTs) {
+              partnerLastReadTs = ts;
+              partnerLastReadAt = p.last_read_at;
+            }
+          }
+        }
+        const isRead = Boolean(
+          isMe &&
+            lastMsg &&
+            partnerLastReadTs > 0 &&
+            validLastMsgTs > 0 &&
+            validLastMsgTs <= partnerLastReadTs
+        );
+
         let unread = 0;
-        if (lastMsg) {
+        if (lastMsg && !isMe) {
           if (item.last_read_at) {
-            if (new Date(lastMsg.created_at) > new Date(item.last_read_at)) {
+            const myReadTs = new Date(item.last_read_at).getTime();
+            if (isNaN(myReadTs) || validLastMsgTs > myReadTs) {
               unread = 1;
             }
           } else {
@@ -201,7 +229,11 @@ export default function ChatSidebar({ activeChatId, onSelectChat, onToggleCollap
           time: lastMsgTime, 
           unread, 
           isGroup: chat.is_group,
-          timestamp: lastMsg ? new Date(lastMsg.created_at).getTime() : 0
+          isMe,
+          isRead,
+          partnerLastReadAt,
+          lastMsgTimestamp: validLastMsgTs,
+          timestamp: validLastMsgTs
         };
       }).filter(Boolean) as any[];
 

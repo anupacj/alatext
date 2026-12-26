@@ -213,6 +213,7 @@ export default function Home() {
             chat_participants (
               user_id,
               nickname,
+              last_read_at,
               profiles ( id, username, display_name, avatar_url )
             )
           )
@@ -235,9 +236,11 @@ export default function Home() {
         .in("chat_id", chatIds)
         .order("created_at", { ascending: false });
 
+      const HIDDEN_MSG_TYPES = new Set(["wallpaper_deck", "chat_avatar", "msg_edit", "alert", "deleted"]);
       const lastMsgMap: Record<string, any> = {};
       if (allLastMsgs) {
         for (const msg of allLastMsgs) {
+          if (HIDDEN_MSG_TYPES.has(msg.type)) continue;
           if (!lastMsgMap[msg.chat_id]) {
             lastMsgMap[msg.chat_id] = msg;
           }
@@ -292,10 +295,35 @@ export default function Home() {
             else lastMsgTime = new Date(lastMsg.created_at).toLocaleDateString([], { month: "short", day: "numeric" });
           }
 
+          const lastMsgTimestamp = lastMsg ? new Date(lastMsg.created_at).getTime() : 0;
+          const validLastMsgTs = !isNaN(lastMsgTimestamp) ? lastMsgTimestamp : 0;
+
+          let partnerLastReadAt: string | null = null;
+          let partnerLastReadTs = 0;
+          if (chat.chat_participants) {
+            for (const p of chat.chat_participants) {
+              if (p.user_id === user.id || !p.last_read_at) continue;
+              const ts = new Date(p.last_read_at).getTime();
+              if (!isNaN(ts) && ts > partnerLastReadTs) {
+                partnerLastReadTs = ts;
+                partnerLastReadAt = p.last_read_at;
+              }
+            }
+          }
+
+          const isRead = Boolean(
+            isMe &&
+              lastMsg &&
+              partnerLastReadTs > 0 &&
+              validLastMsgTs > 0 &&
+              validLastMsgTs <= partnerLastReadTs
+          );
+
           let unread = 0;
           if (lastMsg && !isMe) {
             if (item.last_read_at) {
-              if (new Date(lastMsg.created_at) > new Date(item.last_read_at)) {
+              const myReadTs = new Date(item.last_read_at).getTime();
+              if (isNaN(myReadTs) || validLastMsgTs > myReadTs) {
                 unread = 1;
               }
             } else {
@@ -312,8 +340,11 @@ export default function Home() {
             unread,
             isGroup: chat.is_group,
             isMe,
+            isRead,
+            partnerLastReadAt,
             partnerUserId,
-            timestamp: lastMsg ? new Date(lastMsg.created_at).getTime() : 0,
+            lastMsgTimestamp: validLastMsgTs,
+            timestamp: validLastMsgTs,
           };
         })
         .filter(Boolean) as any[];
@@ -355,8 +386,16 @@ export default function Home() {
         (payload: any) => {
           const newMsg = payload.new;
           if (!newMsg) return;
-          if (newMsg.type === "wallpaper_deck" || newMsg.type === "chat_avatar" || newMsg.type === "alert") return;
+          if (
+            newMsg.type === "wallpaper_deck" ||
+            newMsg.type === "chat_avatar" ||
+            newMsg.type === "alert" ||
+            newMsg.type === "msg_edit" ||
+            newMsg.type === "deleted"
+          ) return;
           const isFromMe = newMsg.sender_id === user.id;
+          const msgTs = new Date(newMsg.created_at).getTime();
+          const validMsgTs = !isNaN(msgTs) ? msgTs : Date.now();
           const textPreview =
             newMsg.type === "image"
               ? "📷 Photo"
@@ -375,13 +414,25 @@ export default function Home() {
               user.id,
               newMsg.chat_id,
               textPreview,
-              new Date(newMsg.created_at).getTime(),
+              validMsgTs,
               !isFromMe,
               isFromMe
             );
-            return updated.length > 0
-              ? updated.map((c: any) => (c.id === newMsg.chat_id ? { ...c, isMe: isFromMe } : c))
-              : prev.map((c: any) => (c.id === newMsg.chat_id ? { ...c, isMe: isFromMe } : c));
+            const source = updated.length > 0 ? updated : prev;
+            const next = source.map((c: any) =>
+              c.id === newMsg.chat_id
+                ? {
+                    ...c,
+                    isMe: isFromMe,
+                    isRead: isFromMe ? false : c.isRead,
+                    unread: isFromMe ? 0 : c.unread,
+                    unreadCount: isFromMe ? 0 : c.unreadCount,
+                    lastMsgTimestamp: validMsgTs,
+                  }
+                : c
+            );
+            saveCachedChats(user.id, next);
+            return next;
           });
 
           // Pre-cache into message cache so tapping that chat opens with zero loading time
@@ -419,6 +470,46 @@ export default function Home() {
                 .catch(() => {});
             }
           }
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "chat_participants" },
+        (payload: any) => {
+          const row = payload.new;
+          if (!row?.chat_id || !row?.last_read_at) return;
+          const newReadTs = new Date(row.last_read_at).getTime();
+          if (isNaN(newReadTs) || newReadTs <= 0) return;
+
+          setChats((prev) => {
+            let changed = false;
+            const next = prev.map((c: any) => {
+              if (c.id !== row.chat_id) return c;
+              const lastTs = Number(c.lastMsgTimestamp ?? c.timestamp) || 0;
+              if (row.user_id === user.id) {
+                if ((c.unread > 0 || c.unreadCount > 0) && lastTs <= newReadTs) {
+                  changed = true;
+                  return { ...c, unread: 0, unreadCount: 0 };
+                }
+                return c;
+              }
+              const curPartnerTs = c.partnerLastReadAt ? new Date(c.partnerLastReadAt).getTime() : 0;
+              const nextPartnerTs = !isNaN(curPartnerTs) && curPartnerTs > newReadTs ? curPartnerTs : newReadTs;
+              const nextPartnerIso =
+                !isNaN(curPartnerTs) && curPartnerTs > newReadTs ? c.partnerLastReadAt : row.last_read_at;
+              const nextIsRead = Boolean(c.isMe && lastTs > 0 && lastTs <= nextPartnerTs);
+              if (c.partnerLastReadAt !== nextPartnerIso || c.isRead !== nextIsRead) {
+                changed = true;
+                return { ...c, partnerLastReadAt: nextPartnerIso, isRead: nextIsRead };
+              }
+              return c;
+            });
+            if (changed) {
+              saveCachedChats(user.id, next);
+              return next;
+            }
+            return prev;
+          });
         }
       )
       .subscribe((status) => {

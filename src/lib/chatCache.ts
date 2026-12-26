@@ -183,6 +183,7 @@ export function updateChatInCachedList(
       unread: nextUnread,
       unreadCount: nextUnread,
       isMe: nextIsMe,
+      isRead: nextIsMe ? false : existing.isRead,
     };
     // Move to top
     updatedList = [updatedChat, ...list.slice(0, index), ...list.slice(index + 1)];

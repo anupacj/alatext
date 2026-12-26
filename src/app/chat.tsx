@@ -37,6 +37,7 @@ import {
   prewarmChatCache,
   saveCachedMessages,
   addMessageToLocalCache,
+  clearChatUnreadInCache,
   syncPendingPushMessagesFromIDB,
 } from "../lib/chatCache";
 import { AppleIntelligenceGlow } from "../components/AppleIntelligenceGlow";
@@ -1471,7 +1472,27 @@ export default function ChatScreen() {
   const handledResponsesRef = useRef<Set<string>>(new Set());
   const lastTypingSentRef = useRef<number>(0);
   const typingChannelRef = useRef<any>(null);
+  const partnerLastReadRef = useRef<string | null>(null);
+  const lastMarkedIncomingTsRef = useRef<number>(0);
+  const sendReadReceiptRef = useRef<((forceBroadcast?: boolean) => void) | null>(null);
+  const fetchPartnerReadAtRef = useRef<(() => Promise<void>) | null>(null);
   const profileCache = useRef<Map<string, any>>(new Map());
+
+  const applyPartnerLastReadAt = useCallback((iso?: string | null) => {
+    if (!iso) return;
+    const incomingTs = new Date(iso).getTime();
+    if (isNaN(incomingTs) || incomingTs <= 0) return;
+    const currentTs = partnerLastReadRef.current ? new Date(partnerLastReadRef.current).getTime() : 0;
+    if (!isNaN(currentTs) && incomingTs < currentTs) return;
+    const nextIso = isNaN(currentTs) || incomingTs > currentTs ? iso : (partnerLastReadRef.current || iso);
+    partnerLastReadRef.current = nextIso;
+    setTargetUser((prev: any) => {
+      if (!prev) return prev;
+      const prevTs = prev.last_read_at ? new Date(prev.last_read_at).getTime() : 0;
+      if (prev.last_read_at === nextIso || (!isNaN(prevTs) && incomingTs < prevTs)) return prev;
+      return { ...prev, last_read_at: nextIso };
+    });
+  }, []);
   const fileInputRef = useRef<any>(null);
   const cameraInputRef = useRef<any>(null);
   const textInputRef = useRef<TextInput>(null);
@@ -2219,11 +2240,23 @@ export default function ChatScreen() {
         const { count } = await supabase.from("chat_participants").select("*", { count: "exact", head: true }).eq("chat_id", id);
         if (count) setGroupMemberCount(count);
       }
-      const { data: parts } = await supabase.from("chat_participants").select("user_id, last_read_at, nickname, custom_avatar_url").eq("chat_id", id).neq("user_id", user.id).limit(1);
+      const { data: parts } = await supabase.from("chat_participants").select("user_id, last_read_at, nickname, custom_avatar_url").eq("chat_id", id).neq("user_id", user.id);
       if (parts && parts.length > 0) {
+        let maxReadAt: string | null = partnerLastReadRef.current;
+        let maxReadTs = maxReadAt ? new Date(maxReadAt).getTime() : 0;
+        if (isNaN(maxReadTs)) maxReadTs = 0;
+        for (const pt of parts) {
+          if (!pt?.last_read_at) continue;
+          const ts = new Date(pt.last_read_at).getTime();
+          if (!isNaN(ts) && ts > maxReadTs) {
+            maxReadTs = ts;
+            maxReadAt = pt.last_read_at;
+          }
+        }
+        if (maxReadAt) partnerLastReadRef.current = maxReadAt;
         const { data: profile } = await supabase.from("profiles").select("*").eq("id", parts[0].user_id).single();
         const savedNick = mySettings?.nickname || mySettings?.partner_nickname || null;
-        if (profile) setTargetUser({ ...profile, last_read_at: parts[0].last_read_at, nickname: savedNick });
+        if (profile) setTargetUser({ ...profile, last_read_at: maxReadAt || parts[0].last_read_at || null, nickname: savedNick });
         if (parts[0].nickname) setMyNicknameFromPartner(parts[0].nickname);
         if (parts[0].custom_avatar_url) {
           setChatAvatars(prev => ({ ...prev, [parts[0].user_id]: parts[0].custom_avatar_url }));
@@ -2483,11 +2516,37 @@ export default function ChatScreen() {
         }
       });
 
+    const fetchPartnerReadAt = async () => {
+      if (!id || !user || !isMounted) return;
+      try {
+        const { data: readRows, error: readErr } = await supabase
+          .from("chat_participants")
+          .select("last_read_at")
+          .eq("chat_id", id)
+          .neq("user_id", user.id);
+        if (readErr || !readRows || !isMounted) return;
+        let maxIso: string | null = null;
+        let maxTs = 0;
+        for (const r of readRows) {
+          if (!r?.last_read_at) continue;
+          const ts = new Date(r.last_read_at).getTime();
+          if (!isNaN(ts) && ts > maxTs) {
+            maxTs = ts;
+            maxIso = r.last_read_at;
+          }
+        }
+        if (maxIso) applyPartnerLastReadAt(maxIso);
+      } catch {}
+    };
+    partnerLastReadRef.current = null;
+    lastMarkedIncomingTsRef.current = 0;
+    fetchPartnerReadAtRef.current = fetchPartnerReadAt;
+
     const pChannel = supabase.channel(`participants_${sessionToken}`)
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "chat_participants", filter: `chat_id=eq.${id}` }, (payload: any) => {
         if (!payload.new) return;
-        if (payload.new.user_id !== user.id) {
-          setTargetUser((prev: any) => prev ? { ...prev, last_read_at: payload.new.last_read_at } : prev);
+        if (payload.new.user_id !== user.id && payload.new.last_read_at) {
+          applyPartnerLastReadAt(payload.new.last_read_at);
         }
         if (payload.new.custom_avatar_url !== undefined) {
           const newAvatar = payload.new.custom_avatar_url || null;
@@ -2534,6 +2593,7 @@ export default function ChatScreen() {
       }).subscribe((status) => {
         if (status === "SUBSCRIBED" && isMounted) {
           fetchMsgs();
+          fetchPartnerReadAt();
         }
       });
 
@@ -2806,7 +2866,7 @@ export default function ChatScreen() {
       .on("broadcast", { event: "read_receipt" }, (payload: any) => {
         const p = payload?.payload;
         if (!p || p.reader_id === user.id || !p.last_read_at) return;
-        setTargetUser((prev: any) => prev ? { ...prev, last_read_at: p.last_read_at } : prev);
+        applyPartnerLastReadAt(p.last_read_at);
       })
       .on("broadcast", { event: "sticker_size_sync" }, (payload: any) => {
         const p = payload?.payload;
@@ -2867,6 +2927,8 @@ export default function ChatScreen() {
         }
       }).subscribe((status) => {
         if (status === "SUBSCRIBED" && user) {
+          fetchPartnerReadAt();
+          sendReadReceiptRef.current?.(true);
           tChannel.send({
             type: "broadcast",
             event: "mood_ping",
@@ -2910,6 +2972,7 @@ export default function ChatScreen() {
     const handleWakeSync = () => {
       if (!isMounted) return;
       fetchMsgs();
+      fetchPartnerReadAt();
     };
 
     const wakeAppStateSub = AppState.addEventListener("change", (nextState) => {
@@ -2939,6 +3002,7 @@ export default function ChatScreen() {
 
     return () => {
       isMounted = false;
+      fetchPartnerReadAtRef.current = null;
       wakeAppStateSub.remove();
       if (Platform.OS === "web" && typeof window !== "undefined") {
         window.removeEventListener("focus", handleWakeSync);
@@ -2980,16 +3044,51 @@ export default function ChatScreen() {
     };
   }, [id, user?.id]);
 
+  const newestIncoming = useMemo(() => {
+    let bestTs = 0;
+    let bestIso: string | null = null;
+    for (let i = 0; i < messages.length; i++) {
+      const m = messages[i];
+      if (!m || m.isMe || !m.id || String(m.id).startsWith("temp-")) continue;
+      const ts = m.created_at ? new Date(m.created_at).getTime() : Number(m.created_at_ts) || 0;
+      if (!isNaN(ts) && ts > bestTs) {
+        bestTs = ts;
+        bestIso = m.created_at || new Date(ts).toISOString();
+      }
+    }
+    return { ts: bestTs, iso: bestIso };
+  }, [messages]);
+
   useEffect(() => {
-    if (messages.length === 0 || !id || !user) return;
+    if (!id || !user) return;
     let isActive = true;
 
-    const sendReadReceipt = () => {
+    const sendReadReceipt = (forceBroadcast = false) => {
       if (!isActive) return;
       if (AppState.currentState && AppState.currentState !== "active") return;
       if (Platform.OS === "web" && typeof document !== "undefined" && document.visibilityState !== "visible") return;
-      const readIso = new Date().toISOString();
-      supabase.from("chat_participants").update({ last_read_at: readIso }).eq("chat_id", id).eq("user_id", user.id).then();
+      if (newestIncoming.ts <= 0 || !newestIncoming.iso) return;
+      if (!forceBroadcast && newestIncoming.ts <= lastMarkedIncomingTsRef.current) return;
+
+      const readIso = newestIncoming.iso;
+      const prevMarked = lastMarkedIncomingTsRef.current;
+      const shouldWriteDb = newestIncoming.ts > prevMarked;
+
+      if (shouldWriteDb) {
+        lastMarkedIncomingTsRef.current = newestIncoming.ts;
+        clearChatUnreadInCache(user.id, id as string).catch(() => {});
+        supabase
+          .from("chat_participants")
+          .update({ last_read_at: readIso })
+          .eq("chat_id", id)
+          .eq("user_id", user.id)
+          .then(({ error }) => {
+            if (error && lastMarkedIncomingTsRef.current === newestIncoming.ts) {
+              lastMarkedIncomingTsRef.current = prevMarked;
+            }
+          });
+      }
+
       if (typingChannelRef.current) {
         typingChannelRef.current.send({
           type: "broadcast",
@@ -2999,6 +3098,7 @@ export default function ChatScreen() {
       }
     };
 
+    sendReadReceiptRef.current = sendReadReceipt;
     sendReadReceipt();
 
     const handleVisibilityChange = () => {
@@ -3015,12 +3115,13 @@ export default function ChatScreen() {
 
     return () => {
       isActive = false;
+      sendReadReceiptRef.current = null;
       if (Platform.OS === "web" && typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", handleVisibilityChange);
       }
       appStateSub.remove();
     };
-  }, [id, user?.id, messages.length]);
+  }, [id, user?.id, newestIncoming.ts, newestIncoming.iso]);
 
 
   const loadOlderMessages = useCallback(async () => {
@@ -3521,18 +3622,25 @@ export default function ChatScreen() {
         chat_id: id, sender_id: user.id, content, type: "text",
         reply_to_id: curReply?.id || null, reply_to_content: curReply?.text || null, reply_to_sender: curReply?.sender || null,
         custom_font: curFont || null,
-      }).select("id").single();
+      }).select("id, created_at").single();
       
       if (error) {
         console.error("Send failed", error);
         setMessages(prev => prev.map(m => m.id === tempId ? { ...m, status: "failed" } : m));
       } else if (data) {
+        const serverTs = data.created_at ? new Date(data.created_at).getTime() : NaN;
         setMessages(prev => {
           let next: Message[];
           if (prev.some(m => m.id === data.id)) {
             next = prev.filter(m => m.id !== tempId);
           } else {
-            next = prev.map(m => m.id === tempId ? { ...m, id: data.id, client_id: tempId, status: "sent" } : m);
+            next = prev.map(m => m.id === tempId ? {
+              ...m,
+              id: data.id,
+              client_id: tempId,
+              status: "sent",
+              ...(data.created_at && !isNaN(serverTs) ? { created_at: data.created_at, created_at_ts: serverTs } : {}),
+            } : m);
           }
           saveCachedMessages(id as string, next);
           return next;
@@ -4136,13 +4244,21 @@ export default function ChatScreen() {
             reply_to_id: curReply?.id || null,
             reply_to_content: curReply?.text || null,
             reply_to_sender: curReply?.sender || null,
-          }).select("id").single();
+          }).select("id, created_at").single();
 
           if (error) {
             console.error("Voice insert failed:", error);
             setMessages(prev => prev.map(m => m.id === tempId ? { ...m, status: "failed" } : m));
           } else if (data) {
-            setMessages(prev => prev.map(m => m.id === tempId ? { ...m, id: data.id, client_id: tempId, text: publicUrl, status: "sent" } : m));
+            const serverTs = data.created_at ? new Date(data.created_at).getTime() : NaN;
+            setMessages(prev => prev.map(m => m.id === tempId ? {
+              ...m,
+              id: data.id,
+              client_id: tempId,
+              text: publicUrl,
+              status: "sent",
+              ...(data.created_at && !isNaN(serverTs) ? { created_at: data.created_at, created_at_ts: serverTs } : {}),
+            } : m));
           }
         } catch (err: any) {
           console.error("Voice upload error:", err);
@@ -4459,8 +4575,8 @@ export default function ChatScreen() {
   }, [messages, targetUser, chatSettings, isGroup, handleApplyWallpaper, deleteMessage, finalizeDeleteMessage, deletingMsgIds, handlePinMessage, highlightedMsgId, scrollToAndHighlightMessage, chatAvatars, isAmoled, styles, theme, isDesktop]);
 
   const listExtraData = useMemo(
-    () => ({ deletingMsgIds, highlightedMsgId }),
-    [deletingMsgIds, highlightedMsgId]
+    () => ({ deletingMsgIds, highlightedMsgId, partnerLastReadAt: targetUser?.last_read_at || null }),
+    [deletingMsgIds, highlightedMsgId, targetUser?.last_read_at]
   );
 
   const screenRadius = (styles.container as any)?.borderRadius ?? theme.screenRadius ?? 0;
@@ -8337,7 +8453,18 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
     else bubbleStyles.push({ borderTopLeftRadius: 0 });
   }
 
-  const isRead = item.isMe && targetUser?.last_read_at && item.created_at_ts <= new Date(targetUser.last_read_at).getTime();
+  const msgTs = Number(item.created_at_ts) || (item.created_at ? new Date(item.created_at).getTime() : 0);
+  const partnerReadTs = targetUser?.last_read_at ? new Date(targetUser.last_read_at).getTime() : 0;
+  const isRead = Boolean(
+    item.isMe &&
+      item.status !== "sending" &&
+      item.status !== "failed" &&
+      msgTs > 0 &&
+      partnerReadTs > 0 &&
+      !isNaN(msgTs) &&
+      !isNaN(partnerReadTs) &&
+      msgTs <= partnerReadTs
+  );
 
   const touchStartPosRef = useRef<{ x: number; y: number } | null>(null);
   const touchMovedRef = useRef<boolean>(false);
@@ -8925,6 +9052,7 @@ const areMessageRowsEqual = (prev: any, next: any) => {
   if (prev.item.id !== next.item.id) return false;
   if (prev.item.text !== next.item.text) return false;
   if (prev.item.status !== next.item.status) return false;
+  if (prev.item.created_at_ts !== next.item.created_at_ts) return false;
   if (prev.item.type !== next.item.type) return false;
   if (prev.item.custom_font !== next.item.custom_font) return false;
   if (prev.item.custom_font !== next.item.custom_font) return false;
