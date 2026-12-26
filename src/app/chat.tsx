@@ -15,6 +15,12 @@ import { ChevronLeft, Phone, Video, Hash, Plus, Send, User, MoreVertical, Trash2
 import * as ImagePicker from "expo-image-picker";
 import CustomEmojiPicker from '../components/CustomEmojiPicker';
 import { AlaGlassKeyboard } from "../components/AlaGlassKeyboard";
+import {
+  AlaGlassLayer,
+  alaGlassHostProps,
+  alaGlassHostStyle,
+  getChatChromeGlass,
+} from "../components/AlaLiquidGlass";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import ChatSettingsModal, { FONT_OPTIONS } from '../components/ChatSettingsModal';
 import StickerPicker from '../components/StickerPicker';
@@ -1420,6 +1426,11 @@ export default function ChatScreen() {
     if (theme.id === 'pink') return { backgroundColor: 'rgba(252,231,243,0.88)', borderColor: 'rgba(131,24,67,0.12)' };
     return { backgroundColor: 'rgba(43,45,49,0.88)', borderColor: 'rgba(255,255,255,0.08)' };
   }, [isAmoled, showWallpaper, theme.id]);
+
+  const chatChromeGlass = React.useMemo(
+    () => getChatChromeGlass(theme.id, isAmoled, showWallpaper),
+    [theme.id, isAmoled, showWallpaper]
+  );
 
   const headerIconColor = isAmoled ? "#ffffff" : ((theme.id === "light" || theme.id === "pink") ? "#111111" : "#ffffff");
   const headerTextColor = isAmoled ? "#ffffff" : (theme.id === "light" ? "#111111" : theme.id === "pink" ? "#5c0a2e" : "#ffffff");
@@ -4971,6 +4982,7 @@ export default function ChatScreen() {
                   </TouchableOpacity>
                 ) : (
                   <TouchableOpacity
+                    {...alaGlassHostProps}
                     onPress={handleGoBack}
                     style={[
                       styles.headerPill,
@@ -4981,11 +4993,12 @@ export default function ChatScreen() {
                         width: effectivePillHeight,
                         borderRadius: effectivePillHeight / 2,
                       },
-                      { overflow: "hidden" },
+                      alaGlassHostStyle,
                     ]}
                     activeOpacity={0.7}
                     accessibilityLabel="Back"
                   >
+                    <AlaGlassLayer {...chatChromeGlass} swell={true} pull={true} />
                     {Platform.OS !== "web" && (
                       <BlurView
                         pointerEvents="none"
@@ -5407,19 +5420,23 @@ export default function ChatScreen() {
 
               {/* Right Pill (Heart & More) - Springs away to the right */}
               <RNAnimated.View style={rightPillAnimatedStyle}>
-                <View style={[
-                  styles.headerPill,
-                  styles.headerActionsPill,
-                  headerGlassStyle,
-                  isDynamicIslandActive && {
-                    height: effectivePillHeight,
-                    borderRadius: effectivePillHeight / 2,
-                    ...(isHeartGlowing && !isGroup
-                      ? { width: effectivePillHeight, paddingHorizontal: 0, justifyContent: "center" }
-                      : {}),
-                  },
-                  { overflow: "hidden" },
-                ]}>
+                <View
+                  {...alaGlassHostProps}
+                  style={[
+                    styles.headerPill,
+                    styles.headerActionsPill,
+                    headerGlassStyle,
+                    isDynamicIslandActive && {
+                      height: effectivePillHeight,
+                      borderRadius: effectivePillHeight / 2,
+                      ...(isHeartGlowing && !isGroup
+                        ? { width: effectivePillHeight, paddingHorizontal: 0, justifyContent: "center" }
+                        : {}),
+                    },
+                    alaGlassHostStyle,
+                  ]}
+                >
+                  <AlaGlassLayer {...chatChromeGlass} />
                   {Platform.OS !== "web" && (
                     <BlurView
                       blurTarget={chatBlurTargetRef}
@@ -5471,6 +5488,7 @@ export default function ChatScreen() {
             </RNAnimated.View>
           ) : (
             <RNAnimated.View
+              {...alaGlassHostProps}
               style={[
                 styles.headerPill,
                 headerGlassStyle,
@@ -5490,8 +5508,10 @@ export default function ChatScreen() {
                     },
                   ],
                 },
+                alaGlassHostStyle,
               ]}
             >
+              <AlaGlassLayer {...chatChromeGlass} />
               <TouchableOpacity
                 onPress={closeSearch}
                 style={{
@@ -5993,7 +6013,7 @@ export default function ChatScreen() {
               const fontOverride = chatSettings?.font_family && chatSettings.font_family !== "system" ? { fontFamily: chatSettings.font_family } : {};
               const bannerThemeStyle =
                 isAmoled ? { backgroundColor: 'rgba(0,0,0,0.85)', borderColor: '#222' } :
-                showWallpaper ? { backgroundColor: 'rgba(20,20,30,0.65)', borderColor: 'rgba(255,255,255,0.12)' } :
+                showWallpaper ? { backgroundColor: 'rgba(20,20,30,0.5)', borderColor: 'rgba(255,255,255,0.18)' } :
                 theme.id === 'light' ? { backgroundColor: 'rgba(255,255,255,0.88)', borderColor: 'rgba(0,0,0,0.08)' } :
                 theme.id === 'pink' ? { backgroundColor: 'rgba(252,231,243,0.88)', borderColor: 'rgba(131,24,67,0.12)' } :
                 { backgroundColor: 'rgba(43,45,49,0.88)', borderColor: 'rgba(255,255,255,0.08)' };
@@ -6051,6 +6071,7 @@ export default function ChatScreen() {
                   </View>
 
                   <Animated.View
+                    {...alaGlassHostProps}
                     style={[
                       styles.typingBanner,
                       bannerThemeStyle,
@@ -6058,14 +6079,16 @@ export default function ChatScreen() {
                       {
                         borderRadius: PILL_CORNER_RADIUS,
                         marginLeft: 0,
-                        overflow: "hidden",
                         maxHeight: GHOST_MAX_HEIGHT,
                         maxWidth: maxBoxW,
                         alignItems: ghostText ? "flex-start" : "center",
                       },
+                      alaGlassHostStyle,
                       typingBannerAnimatedStyle,
                     ]}
                   >
+                    <AlaGlassLayer {...chatChromeGlass} />
+                    <View style={{ overflow: "hidden", width: "100%", maxHeight: GHOST_MAX_HEIGHT, justifyContent: "center", alignItems: ghostText ? "flex-start" : "center" }}>
                     {ghostText ? (
                       <ScrollView
                         ref={ghostScrollRef}
@@ -6108,6 +6131,7 @@ export default function ChatScreen() {
                         </Text>
                       </View>
                     )}
+                    </View>
                   </Animated.View>
                 </View>
               );
@@ -6144,6 +6168,7 @@ export default function ChatScreen() {
 
             {displayedReply && (
               <Animated.View
+                {...alaGlassHostProps}
                 onLayout={(e) => {
                   const h = Math.round(e.nativeEvent.layout.height);
                   if (h > 0 && h !== replyBannerHeight) setReplyBannerHeight(h);
@@ -6155,9 +6180,11 @@ export default function ChatScreen() {
                   theme.id === 'light' ? { backgroundColor: 'rgba(255,255,255,0.88)', borderColor: 'rgba(0,0,0,0.08)' } :
                   theme.id === 'pink' ? { backgroundColor: 'rgba(252,231,243,0.88)', borderColor: 'rgba(131,24,67,0.12)' } :
                   { backgroundColor: 'rgba(43,45,49,0.88)', borderColor: 'rgba(255,255,255,0.08)' },
+                  alaGlassHostStyle,
                   replyBannerAnimatedStyle,
                 ]}
               >
+                <AlaGlassLayer {...chatChromeGlass} />
                 <TouchableOpacity
                   style={[{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: 8 }, Platform.OS === 'web' && ({ cursor: 'pointer' } as any)]}
                   activeOpacity={0.7}
@@ -6325,6 +6352,7 @@ export default function ChatScreen() {
               ) : (
                 <>
                   <Pressable 
+                    {...alaGlassHostProps}
                     onPress={() => textInputRef.current?.focus()}
                     style={[
                       styles.inputWrapper,
@@ -6334,9 +6362,10 @@ export default function ChatScreen() {
                       theme.id === 'pink' ? { backgroundColor: 'rgba(252,231,243,0.88)', borderColor: 'rgba(131,24,67,0.12)' } :
                       { backgroundColor: 'rgba(43,45,49,0.88)', borderColor: 'rgba(255,255,255,0.08)' },
                       composerHeight > 24 ? { height: undefined, minHeight: 46, maxHeight: 120, paddingVertical: 8 } : { height: 46 },
-                      { overflow: "hidden" }
+                      alaGlassHostStyle
                     ]}
                   >
+                    <AlaGlassLayer {...chatChromeGlass} />
                     {Platform.OS !== "web" && (
                       <BlurView
                         blurTarget={chatBlurTargetRef}
@@ -6501,6 +6530,7 @@ export default function ChatScreen() {
                       multiline />
                   </Pressable>
                   <TouchableOpacity
+                    {...alaGlassHostProps}
                     style={[
                       styles.circularSendBtn,
                       isAmoled ? { backgroundColor: 'rgba(0,0,0,0.85)', borderColor: '#222' } :
@@ -6508,7 +6538,7 @@ export default function ChatScreen() {
                       theme.id === 'light' ? { backgroundColor: 'rgba(255,255,255,0.88)', borderColor: 'rgba(0,0,0,0.08)' } :
                       theme.id === 'pink' ? { backgroundColor: 'rgba(252,231,243,0.88)', borderColor: 'rgba(131,24,67,0.12)' } :
                       { backgroundColor: 'rgba(43,45,49,0.88)', borderColor: 'rgba(255,255,255,0.08)' },
-                      { overflow: "hidden" }
+                      alaGlassHostStyle
                     ]}
                     onPress={() => {
                       if (inputText.trim()) {
@@ -6518,6 +6548,7 @@ export default function ChatScreen() {
                       }
                     }}
                   >
+                    <AlaGlassLayer {...chatChromeGlass} swell={true} pull={true} />
                     {Platform.OS !== "web" && (
                       <BlurView
                         blurTarget={chatBlurTargetRef}

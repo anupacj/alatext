@@ -11,6 +11,7 @@ import { useFonts } from 'expo-font';
 
 import { AlaPinProvider } from '../context/AlaPinContext';
 import { DissolveProvider } from 'dissolve-ui';
+import { AlaGlassProvider } from '../components/AlaLiquidGlass';
 import AlaPinLockScreen from '../components/AlaPinLockScreen';
 import AlaContextMenu from '../components/AlaContextMenu';
 import GlobalCallManager from '../components/GlobalCallManager';
@@ -249,11 +250,13 @@ export default function Layout() {
       <ThemeProvider>
         <AlaPinProvider>
           <DissolveProvider>
-            <StatusBar hidden={true} />
-            <RootNavigator />
-            <AlaPinLockScreen />
-            <AlaContextMenu />
-            <GlobalCallManager />
+            <AlaGlassProvider surface="hybrid">
+              <StatusBar hidden={true} />
+              <RootNavigator />
+              <AlaPinLockScreen />
+              <AlaContextMenu />
+              <GlobalCallManager />
+            </AlaGlassProvider>
           </DissolveProvider>
         </AlaPinProvider>
       </ThemeProvider>

@@ -4,6 +4,7 @@ import { Platform, View, StyleSheet, TouchableOpacity, Text, useWindowDimensions
 import { BlurView } from 'expo-blur';
 import { useTheme } from '../../context/ThemeContext';
 import { TabsLoadingProvider, useTabsLoading } from '../../context/TabsLoadingContext';
+import { AlaGlassLayer, alaGlassHostProps, alaGlassHostStyle } from '../../components/AlaLiquidGlass';
 
 function CustomTabBar({ state, descriptors, navigation }: any) {
   const { theme } = useTheme();
@@ -26,24 +27,28 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
   return (
     <View style={webNavStyles.floatingNavContainer} pointerEvents="box-none">
       <View
+        {...alaGlassHostProps}
         style={[
           webNavStyles.navPill,
           {
             backgroundColor: theme.isDark !== false ? "rgba(20, 20, 28, 0.62)" : "rgba(255, 255, 255, 0.72)",
             borderColor: theme.isDark !== false ? "rgba(255, 255, 255, 0.14)" : "rgba(0, 0, 0, 0.08)",
-            overflow: "hidden",
           },
+          alaGlassHostStyle,
         ]}
       >
-        <BlurView
-          blurMethod="dimezisBlurView"
-          experimentalBlurMethod="dimezisBlurView"
-          blurReductionFactor={4}
-          intensity={Platform.OS === "android" ? 50 : 30}
-          tint="dark"
-          style={StyleSheet.absoluteFill}
-          pointerEvents="none"
-        />
+        <AlaGlassLayer surface="hybrid" floating={true} />
+        {Platform.OS !== "web" && (
+          <BlurView
+            blurMethod="dimezisBlurView"
+            experimentalBlurMethod="dimezisBlurView"
+            blurReductionFactor={4}
+            intensity={Platform.OS === "android" ? 50 : 30}
+            tint="dark"
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          />
+        )}
         {/* 1. Chats */}
         <TouchableOpacity
           style={webNavStyles.navItemBtn}
