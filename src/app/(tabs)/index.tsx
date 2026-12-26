@@ -1360,7 +1360,22 @@ export default function Home() {
               alaGlassHostStyle,
             ]}
           >
-            <AlaGlassLayer surface="hybrid" floating={true} />
+            <AlaGlassLayer
+              surface="liquid"
+              floating={true}
+              tint={0.12}
+              blur={0}
+              optics={{
+                clearBlur: 0,
+                clearBlurEdge: 0.5,
+                refraction: 1.35,
+                dispersion: 0.28,
+                mirror: 0.9,
+                rim: 1.35,
+                light: 1.0,
+                dark: { tint: 0.14 },
+              }}
+            />
             {Platform.OS !== "web" && (
               <BlurView
                 blurTarget={indexBlurTargetRef}

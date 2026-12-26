@@ -250,7 +250,7 @@ export default function Layout() {
       <ThemeProvider>
         <AlaPinProvider>
           <DissolveProvider>
-            <AlaGlassProvider surface="hybrid">
+            <AlaGlassProvider surface="liquid">
               <StatusBar hidden={true} />
               <RootNavigator />
               <AlaPinLockScreen />
