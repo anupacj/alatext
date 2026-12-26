@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+import AlaGlassSwitch from "./AlaGlassSwitch";
 import {
   View,
   Text,
@@ -686,12 +687,12 @@ export default function StickerPicker({
 
                 <View style={styles.toggleRow}>
                   <Text style={{ color: "#dbdee1", fontSize: 14 }}>Private to this chat?</Text>
-                  <TouchableOpacity
-                    style={[styles.toggle, isPrivate && styles.toggleOn]}
-                    onPress={() => !importingState && setIsPrivate(!isPrivate)}
-                  >
-                    <View style={[styles.toggleThumb, isPrivate && styles.toggleThumbOn]} />
-                  </TouchableOpacity>
+                  <AlaGlassSwitch
+                    value={isPrivate}
+                    disabled={importingState}
+                    onValueChange={setIsPrivate}
+                    activeColor="#0a84ff"
+                  />
                 </View>
 
                 {importingState ? (

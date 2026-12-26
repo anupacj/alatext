@@ -17,6 +17,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { supabase } from "../../lib/supabase";
 import { BlurView, BlurTargetView } from "expo-blur";
 import { AlaGlassLayer, alaGlassHostProps, alaGlassHostStyle } from "../../components/AlaLiquidGlass";
+import AlaGlassTabBar from "../../components/AlaGlassTabBar";
+import AlaGlassMorphMenu, { type AlaGlassMenuItem } from "../../components/AlaGlassMorphMenu";
 import { useTheme, THEMES } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
 import { useAlaPin } from "../../context/AlaPinContext";
@@ -948,88 +950,51 @@ export default function Home() {
           </View>
         </View>
 
-        {/* 3-Dot Dropdown Menu Modal */}
-        {moreMenuOpen && (
-          <Modal transparent animationType="fade" visible={moreMenuOpen} onRequestClose={() => setMoreMenuOpen(false)}>
-            <Pressable style={webStyles.moreMenuBackdrop} onPress={() => setMoreMenuOpen(false)}>
-              <View style={[webStyles.moreMenuCard, { backgroundColor: isAmoled ? "#161616" : theme.surface, borderColor: theme.border }]}>
-                {/* 1. Change Theme */}
-                <TouchableOpacity
-                  style={webStyles.moreMenuItem}
-                  onPress={() => {
-                    setMoreMenuOpen(false);
-                    setThemeModalOpen(true);
-                  }}
-                  activeOpacity={0.7}
-                >
-                  <View style={[webStyles.moreMenuIconCircle, { backgroundColor: "rgba(249, 115, 22, 0.15)" }]}>
-                    <Palette size={16} color={theme.accent || "#f97316"} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[webStyles.moreMenuItemTitle, { color: theme.text }]}>Change Theme</Text>
-                    <Text style={[webStyles.moreMenuItemSubtitle, { color: theme.textMuted }]}>{theme.name}</Text>
-                  </View>
-                </TouchableOpacity>
-
-                {/* 2. Lock App (if PIN enabled) */}
-                {isPinEnabled && !!realPin && (
-                  <TouchableOpacity
-                    style={webStyles.moreMenuItem}
-                    onPress={() => {
-                      setMoreMenuOpen(false);
-                      lockNow();
-                    }}
-                    activeOpacity={0.7}
-                  >
-                    <View style={[webStyles.moreMenuIconCircle, { backgroundColor: "rgba(244, 63, 94, 0.15)" }]}>
-                      <Lock size={16} color="#f43f5e" />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[webStyles.moreMenuItemTitle, { color: theme.text }]}>Lock App</Text>
-                      <Text style={[webStyles.moreMenuItemSubtitle, { color: theme.textMuted }]}>Require PIN</Text>
-                    </View>
-                  </TouchableOpacity>
-                )}
-
-                {/* 3. Reload / Refresh */}
-                <TouchableOpacity
-                  style={webStyles.moreMenuItem}
-                  onPress={handleRefresh}
-                  activeOpacity={0.7}
-                >
-                  <View style={[webStyles.moreMenuIconCircle, { backgroundColor: "rgba(56, 189, 248, 0.15)" }]}>
-                    <RefreshCw size={16} color="#38bdf8" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[webStyles.moreMenuItemTitle, { color: theme.text }]}>Refresh</Text>
-                    <Text style={[webStyles.moreMenuItemSubtitle, { color: theme.textMuted }]}>
-                      {isRefreshing ? "Syncing now..." : "Sync messages & data"}
-                    </Text>
-                  </View>
-                  {isRefreshing && <ActivityIndicator size="small" color="#38bdf8" />}
-                </TouchableOpacity>
-
-                {/* 4. Profile & Account */}
-                <TouchableOpacity
-                  style={[webStyles.moreMenuItem, { borderBottomWidth: 0 }]}
-                  onPress={() => {
-                    setMoreMenuOpen(false);
-                    router.push("/profile");
-                  }}
-                  activeOpacity={0.7}
-                >
-                  <View style={[webStyles.moreMenuIconCircle, { backgroundColor: "rgba(255, 255, 255, 0.08)" }]}>
-                    <User size={16} color={theme.text} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[webStyles.moreMenuItemTitle, { color: theme.text }]}>Profile & Account</Text>
-                    <Text style={[webStyles.moreMenuItemSubtitle, { color: theme.textMuted }]}>Settings and radar</Text>
-                  </View>
-                </TouchableOpacity>
-              </View>
-            </Pressable>
-          </Modal>
-        )}
+        {/* APPLE LIQUID GLASS MORPHING 3-DOT MENU */}
+        <AlaGlassMorphMenu
+          open={moreMenuOpen}
+          onClose={() => setMoreMenuOpen(false)}
+          isDark={theme.isDark !== false}
+          buttonSize={38}
+          menuWidth={244}
+          top={16}
+          right={20}
+          iconColor={theme.text}
+          items={[
+            {
+              id: "theme",
+              label: "Change Theme",
+              subtitle: theme.name,
+              icon: <Palette size={18} color={theme.accent || "#f97316"} strokeWidth={1.85} />,
+              onPress: () => setThemeModalOpen(true),
+            },
+            ...(isPinEnabled && !!realPin
+              ? ([
+                  {
+                    id: "lock",
+                    label: "Lock App",
+                    subtitle: "Require PIN",
+                    icon: <Lock size={18} color={theme.isDark !== false ? "#f5f5f7" : "#111827"} strokeWidth={1.85} />,
+                    onPress: () => lockNow(),
+                  },
+                ] as AlaGlassMenuItem[])
+              : []),
+            {
+              id: "refresh",
+              label: isRefreshing ? "Syncing..." : "Refresh",
+              subtitle: "Sync messages & data",
+              icon: <RefreshCw size={18} color="#38bdf8" strokeWidth={1.85} />,
+              onPress: handleRefresh,
+            },
+            {
+              id: "profile",
+              label: "Profile & Account",
+              subtitle: "Settings and radar",
+              icon: <User size={18} color={theme.isDark !== false ? "#f5f5f7" : "#111827"} strokeWidth={1.85} />,
+              onPress: () => router.push("/profile"),
+            },
+          ]}
+        />
 
         {/* Inline Search Bar */}
         {isSearchOpen && (
@@ -1349,96 +1314,26 @@ export default function Home() {
 
         {/* FLOATING GLASSY 4-TAB NAVIGATION BAR + FLOATING + BUTTON */}
         <View style={webStyles.floatingNavContainer} pointerEvents="box-none">
-          <View
-            {...alaGlassHostProps}
-            style={[
-              webStyles.navPill,
-              {
-                backgroundColor: theme.isDark !== false ? "rgba(20, 20, 28, 0.62)" : "rgba(255, 255, 255, 0.72)",
-                borderColor: theme.isDark !== false ? "rgba(255, 255, 255, 0.14)" : "rgba(0, 0, 0, 0.08)",
-              },
-              alaGlassHostStyle,
+          <AlaGlassTabBar
+            width={288}
+            isDark={theme.isDark !== false}
+            accentColor={theme.accent || "#38bdf8"}
+            activeId={webTab}
+            blurTargetRef={indexBlurTargetRef}
+            onSelect={(tabId) => {
+              if (tabId === "profile") {
+                router.push("/profile");
+              } else {
+                setWebTab(tabId as any);
+              }
+            }}
+            items={[
+              { id: "chats", label: "Chats", badge: totalUnreadCount > 0, icon: (c) => <MessageCircle size={20} color={c} /> },
+              { id: "calls", label: "Call", icon: (c) => <Phone size={19} color={c} /> },
+              { id: "updates", label: "Updates", icon: (c) => <CircleDot size={20} color={c} /> },
+              { id: "profile", label: "Profile", icon: (c) => <User size={20} color={c} /> },
             ]}
-          >
-            <AlaGlassLayer
-              surface="liquid"
-              floating={true}
-              tint={0.12}
-              blur={0}
-              optics={{
-                clearBlur: 0,
-                clearBlurEdge: 0.5,
-                refraction: 1.35,
-                dispersion: 0.28,
-                mirror: 0.9,
-                rim: 1.35,
-                light: 1.0,
-                dark: { tint: 0.14 },
-              }}
-            />
-            {Platform.OS !== "web" && (
-              <BlurView
-                blurTarget={indexBlurTargetRef}
-                blurMethod="dimezisBlurView"
-                experimentalBlurMethod="dimezisBlurView"
-                blurReductionFactor={4}
-                intensity={Platform.OS === "android" ? 50 : 30}
-                tint="dark"
-                style={StyleSheet.absoluteFill}
-                pointerEvents="none"
-              />
-            )}
-            {/* 1. Chats */}
-            <TouchableOpacity
-              style={[webStyles.navItemBtn, webTab === "chats" && webStyles.navItemBtnActive]}
-              onPress={() => setWebTab("chats")}
-              activeOpacity={0.7}
-            >
-              <View style={{ position: "relative" }}>
-                <MessageCircle size={20} color={webTab === "chats" ? "#ffffff" : "rgba(255,255,255,0.45)"} />
-                {totalUnreadCount > 0 && (
-                  <View style={webStyles.pillTabBadge} />
-                )}
-              </View>
-              <Text style={[webStyles.navItemText, webTab === "chats" && webStyles.navItemTextActive]}>
-                Chats
-              </Text>
-            </TouchableOpacity>
-
-            {/* 2. Call */}
-            <TouchableOpacity
-              style={[webStyles.navItemBtn, webTab === "calls" && webStyles.navItemBtnActive]}
-              onPress={() => setWebTab("calls")}
-              activeOpacity={0.7}
-            >
-              <Phone size={19} color={webTab === "calls" ? "#ffffff" : "rgba(255,255,255,0.45)"} />
-              <Text style={[webStyles.navItemText, webTab === "calls" && webStyles.navItemTextActive]}>
-                Call
-              </Text>
-            </TouchableOpacity>
-
-            {/* 3. Updates */}
-            <TouchableOpacity
-              style={[webStyles.navItemBtn, webTab === "updates" && webStyles.navItemBtnActive]}
-              onPress={() => setWebTab("updates")}
-              activeOpacity={0.7}
-            >
-              <CircleDot size={20} color={webTab === "updates" ? "#ffffff" : "rgba(255,255,255,0.45)"} />
-              <Text style={[webStyles.navItemText, webTab === "updates" && webStyles.navItemTextActive]}>
-                Updates
-              </Text>
-            </TouchableOpacity>
-
-            {/* 4. Profile */}
-            <TouchableOpacity
-              style={webStyles.navItemBtn}
-              onPress={() => router.push("/profile")}
-              activeOpacity={0.7}
-            >
-              <User size={20} color="rgba(255,255,255,0.45)" />
-              <Text style={webStyles.navItemText}>Profile</Text>
-            </TouchableOpacity>
-          </View>
+          />
 
           {/* Floating Circular Plus Action Button */}
           <TouchableOpacity

@@ -22,6 +22,7 @@ import {
   getChatChromeGlass,
 } from "../components/AlaLiquidGlass";
 import { normalizeLiquidGlass } from "../lib/liquidGlassSettings";
+import AlaGlassMorphMenu, { type AlaGlassMenuItem } from "../components/AlaGlassMorphMenu";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import ChatSettingsModal, { FONT_OPTIONS } from '../components/ChatSettingsModal';
 import StickerPicker from '../components/StickerPicker';
@@ -5743,152 +5744,100 @@ export default function ChatScreen() {
           </View>
         )}
 
-        {/* ANIMATED ⋮ DROPDOWN MENU */}
-        {moreMenuVisible && (
-          <>
-            <Pressable
-              style={[StyleSheet.absoluteFill, { zIndex: 90 }]}
-              onPress={closeMoreMenu}
-            />
-
-            <RNAnimated.View
-              style={[
-                styles.moreDropdownMenu,
-                headerGlassStyle,
-                {
-                  top: headerPaddingTop + effectivePillHeight + 6,
-                  opacity: moreMenuAnim,
-                  transform: [
-                    {
-                      translateY: moreMenuAnim.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [-12, 0],
-                      }),
-                    },
-                    {
-                      scale: moreMenuAnim.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [0.94, 1],
-                      }),
-                    },
-                  ],
-                },
-              ]}
-            >
-              {/* Item: Voice Call */}
-              {!isGroup && targetUser && (
-                <>
-                  <TouchableOpacity
-                    style={styles.moreDropdownItem}
-                    onPress={() => {
-                      closeMoreMenu();
+        {/* APPLE LIQUID GLASS MORPHING ⋮ MENU */}
+        <AlaGlassMorphMenu
+          open={moreMenuVisible}
+          onClose={closeMoreMenu}
+          isDark={isAmoled || showWallpaper || (theme.id !== "light" && theme.id !== "pink")}
+          buttonSize={effectivePillHeight}
+          menuWidth={248}
+          top={headerPaddingTop}
+          right={isDesktop ? 20 : 10}
+          iconColor={headerIconColor}
+          items={[
+            ...(!isGroup && targetUser
+              ? ([
+                  {
+                    id: "voice-call",
+                    label: "Voice Call",
+                    icon: <Phone size={18} color="#30d158" strokeWidth={1.9} />,
+                    onPress: () => {
                       initiateCall({
                         chatId: (currentChatId || id) as string,
                         callerId: user?.id || "",
-                        callerName: (myProfile as any)?.nickname || myProfile?.display_name || myProfile?.username || user?.email?.split("@")[0] || "User",
+                        callerName:
+                          (myProfile as any)?.nickname ||
+                          myProfile?.display_name ||
+                          myProfile?.username ||
+                          user?.email?.split("@")[0] ||
+                          "User",
                         callerAvatar: myProfile?.avatar_url,
                         partnerId: targetUser.id,
-                        partnerName: targetUser.nickname || targetUser.display_name || targetUser.username || name || "Partner",
-                        partnerAvatar: (targetUser.id && chatAvatars[targetUser.id]) || targetUser.avatar_url,
+                        partnerName:
+                          targetUser.nickname ||
+                          targetUser.display_name ||
+                          targetUser.username ||
+                          name ||
+                          "Partner",
+                        partnerAvatar:
+                          (targetUser.id && chatAvatars[targetUser.id]) || targetUser.avatar_url,
                         callType: "audio",
                       });
-                    }}
-                    activeOpacity={0.7}
-                  >
-                    <View style={[styles.moreDropdownIconCircle, { backgroundColor: isAmoled ? '#222' : 'rgba(16,185,129,0.15)' }]}>
-                      <Phone size={16} color="#10b981" />
-                    </View>
-                    <Text style={[styles.moreDropdownItemText, { color: theme.text }]}>
-                      Voice Call
-                    </Text>
-                  </TouchableOpacity>
-
-                  <View style={[styles.moreDropdownDivider, { backgroundColor: isAmoled ? '#222' : (theme.id === 'pink' ? 'rgba(219,39,119,0.12)' : theme.border) }]} />
-
-                  {/* Item: Video Call */}
-                  <TouchableOpacity
-                    style={styles.moreDropdownItem}
-                    onPress={() => {
-                      closeMoreMenu();
+                    },
+                  },
+                  {
+                    id: "video-call",
+                    label: "Video Call",
+                    icon: <Video size={18} color="#bf5af2" strokeWidth={1.9} />,
+                    onPress: () => {
                       initiateCall({
                         chatId: (currentChatId || id) as string,
                         callerId: user?.id || "",
-                        callerName: (myProfile as any)?.nickname || myProfile?.display_name || myProfile?.username || user?.email?.split("@")[0] || "User",
+                        callerName:
+                          (myProfile as any)?.nickname ||
+                          myProfile?.display_name ||
+                          myProfile?.username ||
+                          user?.email?.split("@")[0] ||
+                          "User",
                         callerAvatar: myProfile?.avatar_url,
                         partnerId: targetUser.id,
-                        partnerName: targetUser.nickname || targetUser.display_name || targetUser.username || name || "Partner",
-                        partnerAvatar: (targetUser.id && chatAvatars[targetUser.id]) || targetUser.avatar_url,
+                        partnerName:
+                          targetUser.nickname ||
+                          targetUser.display_name ||
+                          targetUser.username ||
+                          name ||
+                          "Partner",
+                        partnerAvatar:
+                          (targetUser.id && chatAvatars[targetUser.id]) || targetUser.avatar_url,
                         callType: "video",
                       });
-                    }}
-                    activeOpacity={0.7}
-                  >
-                    <View style={[styles.moreDropdownIconCircle, { backgroundColor: isAmoled ? '#222' : 'rgba(168,85,247,0.15)' }]}>
-                      <Video size={16} color="#a855f7" />
-                    </View>
-                    <Text style={[styles.moreDropdownItemText, { color: theme.text }]}>
-                      Video Call
-                    </Text>
-                  </TouchableOpacity>
-
-                  <View style={[styles.moreDropdownDivider, { backgroundColor: isAmoled ? '#222' : (theme.id === 'pink' ? 'rgba(219,39,119,0.12)' : theme.border) }]} />
-                </>
-              )}
-
-              {/* Item 1: Search in Chat */}
-              <TouchableOpacity
-                style={styles.moreDropdownItem}
-                onPress={openSearch}
-                activeOpacity={0.7}
-              >
-                <View style={[styles.moreDropdownIconCircle, { backgroundColor: isAmoled ? '#222' : (theme.id === 'pink' ? '#fbcfe8' : 'rgba(88,101,242,0.12)') }]}>
-                  <Search size={16} color={theme.accent} />
-                </View>
-                <Text style={[styles.moreDropdownItemText, { color: theme.text }]}>
-                  Search in Chat
-                </Text>
-              </TouchableOpacity>
-
-              <View style={[styles.moreDropdownDivider, { backgroundColor: isAmoled ? '#222' : (theme.id === 'pink' ? 'rgba(219,39,119,0.12)' : theme.border) }]} />
-
-              {/* Item 2: Chat Settings & Wallpaper */}
-              <TouchableOpacity
-                style={styles.moreDropdownItem}
-                onPress={() => {
-                  closeMoreMenu();
-                  setSettingsVisible(true);
-                }}
-                activeOpacity={0.7}
-              >
-                <View style={[styles.moreDropdownIconCircle, { backgroundColor: isAmoled ? '#222' : (theme.id === 'pink' ? '#fbcfe8' : 'rgba(88,101,242,0.12)') }]}>
-                  <Settings size={16} color={theme.accent} />
-                </View>
-                <Text style={[styles.moreDropdownItemText, { color: theme.text }]}>
-                  Chat Settings & Wallpaper
-                </Text>
-              </TouchableOpacity>
-
-              <View style={[styles.moreDropdownDivider, { backgroundColor: isAmoled ? '#222' : (theme.id === 'pink' ? 'rgba(219,39,119,0.12)' : theme.border) }]} />
-
-              {/* Item 3: Chat Info & Media */}
-              <TouchableOpacity
-                style={styles.moreDropdownItem}
-                onPress={() => {
-                  closeMoreMenu();
-                  openChatInfo();
-                }}
-                activeOpacity={0.7}
-              >
-                <View style={[styles.moreDropdownIconCircle, { backgroundColor: isAmoled ? '#222' : (theme.id === 'pink' ? '#fbcfe8' : 'rgba(88,101,242,0.12)') }]}>
-                  {isGroup ? <Users size={16} color={theme.accent} /> : <User size={16} color={theme.accent} />}
-                </View>
-                <Text style={[styles.moreDropdownItemText, { color: theme.text }]}>
-                  {isGroup ? "Group Info & Media" : "Chat Info & Media"}
-                </Text>
-              </TouchableOpacity>
-            </RNAnimated.View>
-          </>
-        )}
+                    },
+                  },
+                ] as AlaGlassMenuItem[])
+              : []),
+            {
+              id: "search",
+              label: "Search in Chat",
+              dividerBefore: !isGroup && !!targetUser,
+              icon: <Search size={18} color={isAmoled || showWallpaper || theme.id !== "light" ? "#f5f5f7" : "#111827"} strokeWidth={1.85} />,
+              onPress: openSearch,
+            },
+            {
+              id: "settings",
+              label: "Chat Settings & Theme",
+              icon: <Settings size={18} color={isAmoled || showWallpaper || theme.id !== "light" ? "#f5f5f7" : "#111827"} strokeWidth={1.85} />,
+              onPress: () => setSettingsVisible(true),
+            },
+            {
+              id: "info",
+              label: isGroup ? "Group Info & Media" : "Chat Info & Media",
+              icon: isGroup
+                ? <Users size={18} color={isAmoled || showWallpaper || theme.id !== "light" ? "#f5f5f7" : "#111827"} strokeWidth={1.85} />
+                : <User size={18} color={isAmoled || showWallpaper || theme.id !== "light" ? "#f5f5f7" : "#111827"} strokeWidth={1.85} />,
+              onPress: openChatInfo,
+            },
+          ]}
+        />
 
         {pinnedMessage && (
           <View style={{

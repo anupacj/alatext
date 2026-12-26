@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { View, Text, StyleSheet, Modal, TouchableOpacity, ActivityIndicator, Image, ScrollView, Platform, TextInput, useWindowDimensions, Alert } from "react-native";
-import Slider from "@react-native-community/slider";
+import Slider from "./AlaGlassSlider";
+import AlaGlassSwitch from "./AlaGlassSwitch";
 import * as ImagePicker from "expo-image-picker";
 import {
   X, Upload, Trash2, Image as ImageIcon, AlertTriangle, Bell, Sparkles, Heart,
@@ -1442,12 +1443,11 @@ export default function ChatSettingsModal({
               Apply custom colors only on your screen
             </Text>
           </View>
-          <TouchableOpacity
-            style={[styles.toggle, personalColorOverride && styles.toggleOn]}
-            onPress={() => setPersonalColorOverride(!personalColorOverride)}
-          >
-            <View style={[styles.toggleThumb, personalColorOverride && styles.toggleThumbOn]} />
-          </TouchableOpacity>
+          <AlaGlassSwitch
+            value={personalColorOverride}
+            onValueChange={setPersonalColorOverride}
+            activeColor={theme.accent || "#0a84ff"}
+          />
         </View>
 
         {/* SCREEN SOFT CONTRAST & NIGHT DIM SLIDER */}
@@ -1556,12 +1556,11 @@ export default function ChatSettingsModal({
         {/* GRADIENT */}
         <View style={[styles.toggleRow, { marginTop: 16 }]}>
           <Text style={styles.toggleLabel}>Gradient bubbles</Text>
-          <TouchableOpacity
-            style={[styles.toggle, gradientEnabled && styles.toggleOn]}
-            onPress={() => setGradientEnabled(!gradientEnabled)}
-          >
-            <View style={[styles.toggleThumb, gradientEnabled && styles.toggleThumbOn]} />
-          </TouchableOpacity>
+          <AlaGlassSwitch
+            value={gradientEnabled}
+            onValueChange={setGradientEnabled}
+            activeColor={theme.accent || "#0a84ff"}
+          />
         </View>
         {gradientEnabled && (
           <>
@@ -1658,12 +1657,11 @@ export default function ChatSettingsModal({
               Partner sees the same sticker scale on their screen
             </Text>
           </View>
-          <TouchableOpacity
-            style={[styles.toggle, syncStickerWithPartner && styles.toggleOn]}
-            onPress={() => setSyncStickerWithPartner(!syncStickerWithPartner)}
-          >
-            <View style={[styles.toggleThumb, syncStickerWithPartner && styles.toggleThumbOn]} />
-          </TouchableOpacity>
+          <AlaGlassSwitch
+            value={syncStickerWithPartner}
+            onValueChange={setSyncStickerWithPartner}
+            activeColor={theme.accent || "#0a84ff"}
+          />
         </View>
 
         {/* CHAT BUBBLE SIZE SLIDER + TRUE-SIZED PREVIEW */}
@@ -1751,12 +1749,11 @@ export default function ChatSettingsModal({
               Forces the same chat bubble scale on their screen
             </Text>
           </View>
-          <TouchableOpacity
-            style={[styles.toggle, syncBubbleScaleWithPartner && styles.toggleOn]}
-            onPress={() => setSyncBubbleScaleWithPartner(!syncBubbleScaleWithPartner)}
-          >
-            <View style={[styles.toggleThumb, syncBubbleScaleWithPartner && styles.toggleThumbOn]} />
-          </TouchableOpacity>
+          <AlaGlassSwitch
+            value={syncBubbleScaleWithPartner}
+            onValueChange={setSyncBubbleScaleWithPartner}
+            activeColor={theme.accent || "#0a84ff"}
+          />
         </View>
 
         {/* LIQUID GLASS CUSTOMIZATION */}
@@ -1880,12 +1877,11 @@ export default function ChatSettingsModal({
                     <RotateCcw size={12} color={theme.textMuted} />
                     <Text style={{ fontSize: 11, fontWeight: "600", color: theme.textMuted }}>Reset</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.toggle, liquidGlass.enabled && styles.toggleOn]}
-                    onPress={() => updateGlass({ enabled: !liquidGlass.enabled })}
-                  >
-                    <View style={[styles.toggleThumb, liquidGlass.enabled && styles.toggleThumbOn]} />
-                  </TouchableOpacity>
+                  <AlaGlassSwitch
+                    value={liquidGlass.enabled}
+                    onValueChange={(next) => updateGlass({ enabled: next })}
+                    activeColor={theme.accent || "#0a84ff"}
+                  />
                 </View>
               </View>
 
@@ -2048,12 +2044,11 @@ export default function ChatSettingsModal({
                     Syncs these exact glass settings to your partner&apos;s screen
                   </Text>
                 </View>
-                <TouchableOpacity
-                  style={[styles.toggle, liquidGlass.syncPartner && styles.toggleOn]}
-                  onPress={() => updateGlass({ syncPartner: !liquidGlass.syncPartner })}
-                >
-                  <View style={[styles.toggleThumb, liquidGlass.syncPartner && styles.toggleThumbOn]} />
-                </TouchableOpacity>
+                <AlaGlassSwitch
+                  value={liquidGlass.syncPartner}
+                  onValueChange={(next) => updateGlass({ syncPartner: next })}
+                  activeColor={theme.accent || "#0a84ff"}
+                />
               </View>
             </View>
           );
@@ -2509,9 +2504,9 @@ export default function ChatSettingsModal({
                 Rotate to the next wallpaper on new chat sessions
               </Text>
             </View>
-            <TouchableOpacity
-              style={[styles.toggle, deck.autoRotateEnabled && styles.toggleOn]}
-              onPress={() => {
+            <AlaGlassSwitch
+              value={deck.autoRotateEnabled}
+              onValueChange={() => {
                 setDeck(prev => {
                   const updatedDeck = { ...prev, autoRotateEnabled: !prev.autoRotateEnabled, updatedAt: Date.now(), updatedBy: userId };
                   saveDeckToLocal(chatId, updatedDeck);
@@ -2520,9 +2515,8 @@ export default function ChatSettingsModal({
                   return updatedDeck;
                 });
               }}
-            >
-              <View style={[styles.toggleThumb, deck.autoRotateEnabled && styles.toggleThumbOn]} />
-            </TouchableOpacity>
+              activeColor={theme.accent || "#0a84ff"}
+            />
           </View>
 
           <View style={[styles.toggleRow, { borderTopWidth: 1, borderTopColor: theme.border, paddingTop: 12 }]}>
@@ -2532,9 +2526,9 @@ export default function ChatSettingsModal({
                 Automatically switch wallpaper during late nights or romantic messages
               </Text>
             </View>
-            <TouchableOpacity
-              style={[styles.toggle, deck.autoMoodEnabled && styles.toggleOn]}
-              onPress={() => {
+            <AlaGlassSwitch
+              value={deck.autoMoodEnabled}
+              onValueChange={() => {
                 setDeck(prev => {
                   const updatedDeck = { ...prev, autoMoodEnabled: !prev.autoMoodEnabled, updatedAt: Date.now(), updatedBy: userId };
                   saveDeckToLocal(chatId, updatedDeck);
@@ -2543,9 +2537,8 @@ export default function ChatSettingsModal({
                   return updatedDeck;
                 });
               }}
-            >
-              <View style={[styles.toggleThumb, deck.autoMoodEnabled && styles.toggleThumbOn]} />
-            </TouchableOpacity>
+              activeColor={theme.accent || "#0a84ff"}
+            />
           </View>
         </View>
       </View>
@@ -2923,21 +2916,11 @@ export default function ChatSettingsModal({
               Shows a crosshair on the chat header to align with your camera lens
             </Text>
           </View>
-          <TouchableOpacity
-            style={[
-              styles.notchToggleSwitch,
-              notchConfig.cameraTargetGuide && { backgroundColor: "#06b6d4" },
-            ]}
-            onPress={() => updateNotch({ cameraTargetGuide: !notchConfig.cameraTargetGuide })}
-            activeOpacity={0.8}
-          >
-            <View
-              style={[
-                styles.notchToggleThumb,
-                notchConfig.cameraTargetGuide && { transform: [{ translateX: 20 }] },
-              ]}
-            />
-          </TouchableOpacity>
+          <AlaGlassSwitch
+            value={!!notchConfig.cameraTargetGuide}
+            onValueChange={(next) => updateNotch({ cameraTargetGuide: next })}
+            activeColor="#06b6d4"
+          />
         </View>
 
         {/* Reset to Defaults */}

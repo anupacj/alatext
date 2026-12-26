@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import AlaGlassSwitch from "../components/AlaGlassSwitch";
 import {
   View,
   Text,
@@ -2456,11 +2457,10 @@ export default function ChatInfoScreen() {
                     </View>
                   </View>
 
-                  <Switch
+                  <AlaGlassSwitch
                     value={lockAllMemories}
                     onValueChange={handleToggleLockAllMemories}
-                    trackColor={{ false: "rgba(150,150,150,0.3)", true: "#a855f7" }}
-                    thumbColor={lockAllMemories ? "#ffffff" : "#f4f3f4"}
+                    activeColor="#a855f7"
                   />
                 </View>
 

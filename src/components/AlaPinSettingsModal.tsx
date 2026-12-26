@@ -13,6 +13,7 @@ import {
 import { X, ShieldCheck, Lock, Eye, EyeOff, Check, KeyRound, AlertTriangle, Fingerprint } from "lucide-react-native";
 import { useAlaPin } from "../context/AlaPinContext";
 import { useTheme } from "../context/ThemeContext";
+import AlaGlassSwitch from "./AlaGlassSwitch";
 
 interface AlaPinSettingsModalProps {
   visible: boolean;
@@ -105,11 +106,10 @@ export default function AlaPinSettingsModal({ visible, onClose }: AlaPinSettings
                 Require 4-digit passcode to access app
               </Text>
             </View>
-            <Switch
+            <AlaGlassSwitch
               value={isPinEnabled}
               onValueChange={handleToggle}
-              trackColor={{ false: "#444", true: theme.accent }}
-              thumbColor="#ffffff"
+              activeColor={theme.accent || "#0a84ff"}
             />
           </View>
 
@@ -127,11 +127,10 @@ export default function AlaPinSettingsModal({ visible, onClose }: AlaPinSettings
                   Use fingerprint sensor or Face ID to unlock app and secret vault
                 </Text>
               </View>
-              <Switch
+              <AlaGlassSwitch
                 value={isBiometricEnabled}
                 onValueChange={toggleBiometricEnabled}
-                trackColor={{ false: "#444", true: theme.accent }}
-                thumbColor="#ffffff"
+                activeColor={theme.accent || "#0a84ff"}
               />
             </View>
           )}

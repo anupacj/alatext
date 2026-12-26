@@ -5,6 +5,7 @@ import { BlurView } from 'expo-blur';
 import { useTheme } from '../../context/ThemeContext';
 import { TabsLoadingProvider, useTabsLoading } from '../../context/TabsLoadingContext';
 import { AlaGlassLayer, alaGlassHostProps, alaGlassHostStyle } from '../../components/AlaLiquidGlass';
+import AlaGlassTabBar from '../../components/AlaGlassTabBar';
 
 function CustomTabBar({ state, descriptors, navigation }: any) {
   const { theme } = useTheme();
@@ -23,86 +24,25 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
     return null;
   }
 
-  // On other screens like profile, render the unified modern floating 4-tab bar
+  // On other screens like profile, render the unified modern floating Apple Liquid Glass 4-tab bar
   return (
     <View style={webNavStyles.floatingNavContainer} pointerEvents="box-none">
-      <View
-        {...alaGlassHostProps}
-        style={[
-          webNavStyles.navPill,
-          {
-            backgroundColor: theme.isDark !== false ? "rgba(20, 20, 28, 0.62)" : "rgba(255, 255, 255, 0.72)",
-            borderColor: theme.isDark !== false ? "rgba(255, 255, 255, 0.14)" : "rgba(0, 0, 0, 0.08)",
-          },
-          alaGlassHostStyle,
+      <AlaGlassTabBar
+        width={288}
+        isDark={theme.isDark !== false}
+        accentColor={theme.accent || "#38bdf8"}
+        activeId="profile"
+        onSelect={(tabId) => {
+          if (tabId === "profile") return;
+          router.replace({ pathname: "/", params: { tab: tabId } });
+        }}
+        items={[
+          { id: "chats", label: "Chats", icon: (c) => <MessageSquare size={19} color={c} /> },
+          { id: "calls", label: "Call", icon: (c) => <Phone size={19} color={c} /> },
+          { id: "updates", label: "Updates", icon: (c) => <CircleDot size={19} color={c} /> },
+          { id: "profile", label: "Profile", icon: (c) => <User size={19} color={c} /> },
         ]}
-      >
-        <AlaGlassLayer
-          surface="liquid"
-          floating={true}
-          tint={0.12}
-          blur={0}
-          optics={{
-            clearBlur: 0,
-            clearBlurEdge: 0.5,
-            refraction: 1.35,
-            dispersion: 0.28,
-            mirror: 0.9,
-            rim: 1.35,
-            light: 1.0,
-            dark: { tint: 0.14 },
-          }}
-        />
-        {Platform.OS !== "web" && (
-          <BlurView
-            blurMethod="dimezisBlurView"
-            experimentalBlurMethod="dimezisBlurView"
-            blurReductionFactor={4}
-            intensity={Platform.OS === "android" ? 50 : 30}
-            tint="dark"
-            style={StyleSheet.absoluteFill}
-            pointerEvents="none"
-          />
-        )}
-        {/* 1. Chats */}
-        <TouchableOpacity
-          style={webNavStyles.navItemBtn}
-          onPress={() => router.replace({ pathname: "/", params: { tab: "chats" } })}
-          activeOpacity={0.7}
-        >
-          <MessageSquare size={19} color={theme.textMuted} />
-          <Text style={[webNavStyles.navItemText, { color: theme.textMuted }]}>Chats</Text>
-        </TouchableOpacity>
-
-        {/* 2. Call */}
-        <TouchableOpacity
-          style={webNavStyles.navItemBtn}
-          onPress={() => router.replace({ pathname: "/", params: { tab: "calls" } })}
-          activeOpacity={0.7}
-        >
-          <Phone size={19} color={theme.textMuted} />
-          <Text style={[webNavStyles.navItemText, { color: theme.textMuted }]}>Call</Text>
-        </TouchableOpacity>
-
-        {/* 3. Updates */}
-        <TouchableOpacity
-          style={webNavStyles.navItemBtn}
-          onPress={() => router.replace({ pathname: "/", params: { tab: "updates" } })}
-          activeOpacity={0.7}
-        >
-          <CircleDot size={19} color={theme.textMuted} />
-          <Text style={[webNavStyles.navItemText, { color: theme.textMuted }]}>Updates</Text>
-        </TouchableOpacity>
-
-        {/* 4. Profile (Active) */}
-        <TouchableOpacity
-          style={[webNavStyles.navItemBtn, webNavStyles.navItemBtnActive]}
-          activeOpacity={0.7}
-        >
-          <User size={19} color={theme.accent || "#f97316"} />
-          <Text style={[webNavStyles.navItemText, { color: theme.accent || "#f97316" }]}>Profile</Text>
-        </TouchableOpacity>
-      </View>
+      />
 
       {/* Floating + Button */}
       <TouchableOpacity
