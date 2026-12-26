@@ -312,6 +312,67 @@ export default function ChatScreen() {
   const typingMeasuredRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
   const typingContainerWidthRef = useRef<number>(0);
   const [typingContainerWidth, setTypingContainerWidth] = useState<number>(0);
+  const ghostTextRef = useRef<string | null>(null);
+  const typingUsernameRef = useRef<string | null>(null);
+  const skipGhostFadeRef = useRef<boolean>(false);
+  const flatListScrollOffsetRef = useRef<number>(0);
+  const chatStageRef = useRef<any>(null);
+  const ghostPillRef = useRef<any>(null);
+  const morphThemeRef = useRef<{ isAmoled: boolean; showWallpaper: boolean; themeId: string; accent: string }>({
+    isAmoled: false,
+    showWallpaper: false,
+    themeId: "dark",
+    accent: "#a855f7",
+  });
+  const morphSafetyTimerRef = useRef<any>(null);
+  const morphFinishTimerRef = useRef<any>(null);
+  const morphRafRef = useRef<any>(null);
+  const [morphHiddenMsgId, setMorphHiddenMsgId] = useState<string | null>(null);
+  const [morphState, setMorphState] = useState<{
+    msgId: string;
+    ghostText: string;
+    senderLabel: string;
+    msgText: string;
+    fromX: number;
+    fromY: number;
+    fromW: number;
+    fromH: number;
+    toX: number;
+    toY: number;
+    toW: number;
+    toH: number;
+    fromBg: string;
+    toBg: string;
+    fromBorder: string;
+    toRadius: number;
+    ghostTextColor: string;
+    msgTextColor: string;
+    accentColor: string;
+    fontFamily?: string;
+    isLove: boolean;
+  } | null>(null);
+  const morphProgress = useSharedValue(0);
+  const morphFromRect = useSharedValue({ x: 0, y: 0, w: 0, h: 0 });
+  const morphToRect = useSharedValue({ x: 0, y: 0, w: 0, h: 0 });
+  const morphToRadius = useSharedValue(18);
+
+  const cancelMorph = useCallback(() => {
+    if (morphSafetyTimerRef.current) {
+      clearTimeout(morphSafetyTimerRef.current);
+      morphSafetyTimerRef.current = null;
+    }
+    if (morphFinishTimerRef.current) {
+      clearTimeout(morphFinishTimerRef.current);
+      morphFinishTimerRef.current = null;
+    }
+    if (morphRafRef.current) {
+      cancelAnimationFrame(morphRafRef.current);
+      morphRafRef.current = null;
+    }
+    setMorphHiddenMsgId(null);
+    setMorphState(null);
+    morphProgress.value = 0;
+  }, []);
 
   const typingLift = useSharedValue(0);
   const typingBannerProgress = useSharedValue(0);
@@ -326,12 +387,22 @@ export default function ChatScreen() {
       typingHideTimerRef.current = null;
     }
     if (isTyping) {
+      skipGhostFadeRef.current = false;
       setRenderTypingBanner(true);
       typingBannerProgress.value = withSpring(1, {
         damping: 16,
         stiffness: 240,
         mass: 0.65,
       });
+    } else if (skipGhostFadeRef.current) {
+      skipGhostFadeRef.current = false;
+      typingBannerProgress.value = 0;
+      setRenderTypingBanner(false);
+      typingMeasuredRef.current = { w: 0, h: 0 };
+      typingBannerWidth.value = 0;
+      typingBannerHeightAnim.value = 0;
+      setTypingBannerHeight(0);
+      typingLift.value = replyingTo ? (replyBannerHeight > 0 ? replyBannerHeight + 8 : 54) : 0;
     } else {
       typingBannerProgress.value = withTiming(0, { duration: 160 });
       typingHideTimerRef.current = setTimeout(() => {
@@ -431,8 +502,55 @@ export default function ChatScreen() {
       { scale: interpolate(replyBannerProgress.value, [0, 1], [0.95, 1]) },
     ],
   }));
+
+  const morphBoxAnimatedStyle = useAnimatedStyle(() => {
+    const p = morphProgress.value;
+    const f = morphFromRect.value;
+    const t = morphToRect.value;
+    return {
+      left: interpolate(p, [0, 1], [f.x, t.x]),
+      top: interpolate(p, [0, 1], [f.y, t.y]),
+      width: interpolate(p, [0, 1], [f.w, t.w]),
+      height: interpolate(p, [0, 1], [f.h, t.h]),
+      borderRadius: interpolate(p, [0, 1], [PILL_CORNER_RADIUS, morphToRadius.value]),
+    };
+  });
+
+  const morphGhostLayerStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(morphProgress.value, [0, 0.42], [1, 0]),
+  }));
+
+  const morphBubbleLayerStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(morphProgress.value, [0.18, 0.72], [0, 1]),
+  }));
+
   const [typingUsername, setTypingUsername] = useState<string | null>(null);
   const [ghostText, setGhostText] = useState<string | null>(null);
+
+  useEffect(() => {
+    ghostTextRef.current = ghostText;
+  }, [ghostText]);
+
+  useEffect(() => {
+    typingUsernameRef.current = typingUsername;
+  }, [typingUsername]);
+
+  useEffect(() => {
+    morphThemeRef.current = {
+      isAmoled,
+      showWallpaper: Boolean(chatSettings?.wallpaper_url && !isAmoled),
+      themeId: theme.id,
+      accent: theme.accent || "#a855f7",
+    };
+  }, [isAmoled, chatSettings?.wallpaper_url, theme.id, theme.accent]);
+
+  useEffect(() => {
+    return () => {
+      if (morphSafetyTimerRef.current) clearTimeout(morphSafetyTimerRef.current);
+      if (morphFinishTimerRef.current) clearTimeout(morphFinishTimerRef.current);
+      if (morphRafRef.current) cancelAnimationFrame(morphRafRef.current);
+    };
+  }, []);
   const [isGlassKeyboardOpen, setIsGlassKeyboardOpen] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [hasMore, setHasMore] = useState(true);
@@ -2597,6 +2715,170 @@ export default function ChatScreen() {
             reply_to_id: payload.new.reply_to_id, reply_to_content: payload.new.reply_to_content, reply_to_sender: payload.new.reply_to_sender,
           };
           if (nm.sender_id !== user?.id) {
+            const activeGhost = ghostTextRef.current;
+            const trimmedText = typeof nm.text === "string" ? nm.text.trim() : "";
+            const looksLikeSingleEmoji = (() => {
+              if (!trimmedText || trimmedText.length > 16) return false;
+              const stripped = trimmedText.replace(/[\uFE0E\uFE0F\u200D\u{1F3FB}-\u{1F3FF}]/gu, "");
+              if (!stripped) return false;
+              if (typeof Intl !== "undefined" && (Intl as any).Segmenter) {
+                const segs = Array.from(new (Intl as any).Segmenter(undefined, { granularity: "grapheme" }).segment(trimmedText));
+                if (segs.length !== 1) return false;
+              } else if (Array.from(stripped).length > 2) {
+                return false;
+              }
+              return /\p{Extended_Pictographic}/u.test(trimmedText);
+            })();
+            const isDocLink = /^https?:\/\/\S+(\/chat-docs\/|\.(pdf|doc|docx|xls|xlsx|txt|zip|csv)(\?.*)?$)/i.test(trimmedText);
+            const hasUrl = /https?:\/\/[^\s]+/i.test(trimmedText);
+            const canMorph = Boolean(
+              activeGhost &&
+              (nm.type === "text" || !nm.type) &&
+              flatListScrollOffsetRef.current <= 80 &&
+              trimmedText.length > 0 &&
+              !looksLikeSingleEmoji &&
+              !isDocLink &&
+              !hasUrl
+            );
+
+            let capturedFrom: { x: number; y: number; w: number; h: number } | null = null;
+            if (canMorph && Platform.OS === "web" && typeof document !== "undefined") {
+              const stageEl = document.querySelector('[data-chat-stage="true"]') as HTMLElement | null;
+              const pillEl = document.querySelector('[data-ghost-pill="true"]') as HTMLElement | null;
+              if (stageEl && pillEl) {
+                const sr = stageEl.getBoundingClientRect();
+                const pr = pillEl.getBoundingClientRect();
+                if (pr.width > 10 && pr.height > 10) {
+                  capturedFrom = { x: pr.left - sr.left, y: pr.top - sr.top, w: pr.width, h: pr.height };
+                }
+              }
+            }
+
+            if (canMorph && capturedFrom) {
+              cancelMorph();
+              skipGhostFadeRef.current = true;
+              const mt = morphThemeRef.current;
+              const cs = chatSettingsRef.current;
+              const shape = cs?.bubble_shape || "round";
+              const bScale = Math.max(0.85, Math.min(1.25, Number(cs?.bubble_scale) || 1));
+              const baseRad = shape === "soft" ? 10 : shape === "sharp" ? 4 : 18;
+              const targetRadius = Math.round(baseRad * Math.min(1.15, bScale));
+              const loveMsg = isLoveMessage(nm.text);
+              const fromBg = mt.isAmoled
+                ? "rgba(0,0,0,0.85)"
+                : mt.showWallpaper
+                ? "rgba(20,20,30,0.65)"
+                : mt.themeId === "light"
+                ? "rgba(255,255,255,0.88)"
+                : mt.themeId === "pink"
+                ? "rgba(252,231,243,0.88)"
+                : "rgba(43,45,49,0.88)";
+              const fromBorder = mt.isAmoled
+                ? "#222"
+                : mt.showWallpaper
+                ? "rgba(255,255,255,0.12)"
+                : mt.themeId === "light"
+                ? "rgba(0,0,0,0.08)"
+                : mt.themeId === "pink"
+                ? "rgba(131,24,67,0.12)"
+                : "rgba(255,255,255,0.08)";
+              const toBg = loveMsg
+                ? "#be123c"
+                : mt.isAmoled
+                ? "#000000"
+                : cs?.bubble_color_received || "#2b2d31";
+              const ghostTextColor = mt.isAmoled ? "#ffffff" : (mt.themeId === "light" || mt.themeId === "pink" ? "#333333" : "#ffffff");
+              const msgTextColor = loveMsg || mt.isAmoled ? "#ffffff" : (mt.themeId === "light" ? "#111111" : "#ffffff");
+              const rawFont = nm.custom_font?.replace(":shimmer", "");
+              const activeFont = (rawFont && rawFont !== "system" ? rawFont : null) || (cs?.font_family && cs.font_family !== "system" ? cs.font_family : undefined);
+              const senderLabel = typingUsernameRef.current || targetUserRef.current?.nickname || targetUserRef.current?.username || (name as string) || "Someone";
+
+              const from = capturedFrom;
+              morphFromRect.value = from;
+              morphToRect.value = from;
+              morphToRadius.value = targetRadius;
+              morphProgress.value = 0;
+
+              setMorphHiddenMsgId(nm.id);
+              setMorphState({
+                msgId: nm.id,
+                ghostText: activeGhost!,
+                senderLabel,
+                msgText: nm.text,
+                fromX: from.x,
+                fromY: from.y,
+                fromW: from.w,
+                fromH: from.h,
+                toX: from.x,
+                toY: from.y,
+                toW: from.w,
+                toH: from.h,
+                fromBg,
+                toBg,
+                fromBorder,
+                toRadius: targetRadius,
+                ghostTextColor,
+                msgTextColor,
+                accentColor: mt.accent,
+                fontFamily: activeFont,
+                isLove: loveMsg,
+              });
+
+              // Hard safety net: never leave the real message bubble hidden
+              morphSafetyTimerRef.current = setTimeout(() => {
+                cancelMorph();
+              }, 460);
+
+              const measureAndLaunch = (attempt = 0) => {
+                if (!isMounted || typeof document === "undefined") {
+                  cancelMorph();
+                  return;
+                }
+                const stageEl = document.querySelector('[data-chat-stage="true"]') as HTMLElement | null;
+                const bubbleEl = document.querySelector(`[data-bubble-id="${nm.id}"]`) as HTMLElement | null;
+                if (stageEl && bubbleEl) {
+                  const sr = stageEl.getBoundingClientRect();
+                  const br = bubbleEl.getBoundingClientRect();
+                  if (br.width > 4 && br.height > 4) {
+                    morphToRect.value = {
+                      x: br.left - sr.left,
+                      y: br.top - sr.top,
+                      w: br.width,
+                      h: br.height,
+                    };
+                    morphProgress.value = withSpring(1, {
+                      damping: 22,
+                      stiffness: 290,
+                      mass: 0.65,
+                    });
+                    morphFinishTimerRef.current = setTimeout(() => {
+                      setMorphHiddenMsgId(null);
+                      morphRafRef.current = requestAnimationFrame(() => {
+                        setMorphState(null);
+                        morphProgress.value = 0;
+                        if (morphSafetyTimerRef.current) {
+                          clearTimeout(morphSafetyTimerRef.current);
+                          morphSafetyTimerRef.current = null;
+                        }
+                      });
+                    }, 300);
+                    return;
+                  }
+                }
+                if (attempt < 3) {
+                  morphRafRef.current = requestAnimationFrame(() => measureAndLaunch(attempt + 1));
+                } else {
+                  cancelMorph();
+                }
+              };
+
+              morphRafRef.current = requestAnimationFrame(() => {
+                morphRafRef.current = requestAnimationFrame(() => measureAndLaunch(0));
+              });
+            } else {
+              cancelMorph();
+            }
+
             setIsTyping(false);
             setGhostText(null);
             setTypingUsername(null);
@@ -4803,6 +5085,7 @@ export default function ChatScreen() {
         handlePinMessage={handlePinMessage}
         isHighlighted={highlightedMsgId === item.id}
         isDeleting={Boolean(deletingMsgIds[item.id])}
+        isMorphHidden={morphHiddenMsgId === item.id}
         onFinishDelete={finalizeDeleteMessage}
         onScrollToMessage={scrollToAndHighlightMessage}
         chatAvatars={chatAvatars}
@@ -4810,17 +5093,20 @@ export default function ChatScreen() {
         chatBlurTargetRef={chatBlurTargetRef}
       />
     );
-  }, [messages, targetUser, chatSettings, isGroup, handleApplyWallpaper, deleteMessage, finalizeDeleteMessage, deletingMsgIds, handlePinMessage, highlightedMsgId, scrollToAndHighlightMessage, chatAvatars, isAmoled, styles, theme, isDesktop]);
+  }, [messages, targetUser, chatSettings, isGroup, handleApplyWallpaper, deleteMessage, finalizeDeleteMessage, deletingMsgIds, morphHiddenMsgId, handlePinMessage, highlightedMsgId, scrollToAndHighlightMessage, chatAvatars, isAmoled, styles, theme, isDesktop]);
 
   const listExtraData = useMemo(
-    () => ({ deletingMsgIds, highlightedMsgId, partnerLastReadAt: targetUser?.last_read_at || null }),
-    [deletingMsgIds, highlightedMsgId, targetUser?.last_read_at]
+    () => ({ deletingMsgIds, highlightedMsgId, morphHiddenMsgId, partnerLastReadAt: targetUser?.last_read_at || null }),
+    [deletingMsgIds, highlightedMsgId, morphHiddenMsgId, targetUser?.last_read_at]
   );
 
   const screenRadius = (styles.container as any)?.borderRadius ?? theme.screenRadius ?? 0;
 
   const chatViewContent = (
     <RNAnimated.View
+      ref={chatStageRef}
+      dataSet={{ chatStage: "true" }}
+      {...({ "data-chat-stage": "true" } as any)}
       style={{
         flex: 1,
         flexGrow: 1,
@@ -4835,6 +5121,88 @@ export default function ChatScreen() {
       }}
     >
       <FloatingHearts active={floatingHeartsActive} onComplete={() => setFloatingHeartsActive(false)} />
+
+      {morphState && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            {
+              position: "absolute",
+              zIndex: 95,
+              overflow: "hidden",
+              borderWidth: 1,
+              borderColor: morphState.fromBorder,
+              backgroundColor: morphState.fromBg,
+              shadowColor: "#000",
+              shadowOffset: { width: 0, height: 2 },
+              shadowOpacity: 0.16,
+              shadowRadius: 4,
+              elevation: 4,
+            },
+            morphBoxAnimatedStyle,
+          ]}
+        >
+          {/* Fading-out ghost preview content */}
+          <Animated.View
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                paddingVertical: 5,
+                paddingHorizontal: 13,
+                justifyContent: "center",
+                overflow: "hidden",
+              },
+              morphGhostLayerStyle,
+            ]}
+          >
+            <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
+              <View style={{ paddingTop: 1.5, flexShrink: 0 }}>
+                <Ghost size={13} color={morphState.accentColor} />
+              </View>
+              <Text
+                numberOfLines={3}
+                style={[
+                  styles.typingText,
+                  { flexShrink: 1, lineHeight: 17 },
+                  morphState.fontFamily ? { fontFamily: morphState.fontFamily } : {},
+                ]}
+              >
+                <Text style={{ fontWeight: "700", color: morphState.accentColor }}>
+                  {morphState.senderLabel}:{" "}
+                </Text>
+                <Text style={{ color: morphState.ghostTextColor, fontStyle: "italic", opacity: 0.92 }}>
+                  "{morphState.ghostText}"
+                </Text>
+              </Text>
+            </View>
+          </Animated.View>
+
+          {/* Fading-in incoming message bubble surface & text */}
+          <Animated.View
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                backgroundColor: morphState.toBg,
+                paddingHorizontal: 11,
+                paddingVertical: 6,
+                justifyContent: "center",
+                overflow: "hidden",
+              },
+              morphBubbleLayerStyle,
+            ]}
+          >
+            <Text
+              style={[
+                styles.messageText,
+                { color: morphState.msgTextColor },
+                morphState.fontFamily ? { fontFamily: morphState.fontFamily } : {},
+              ]}
+            >
+              {morphState.msgText}
+            </Text>
+          </Animated.View>
+        </Animated.View>
+      )}
 
       <SleepyByeBlocker
         chatId={currentChatId}
@@ -5899,6 +6267,10 @@ export default function ChatScreen() {
               if (fontPickerOpen) setFontPickerOpen(false);
               if (isGlassKeyboardOpen) setIsGlassKeyboardOpen(false);
             }}
+            onScroll={(e) => {
+              flatListScrollOffsetRef.current = e.nativeEvent.contentOffset.y || 0;
+            }}
+            scrollEventThrottle={16}
             onEndReached={loadOlderMessages}
             onEndReachedThreshold={0.3}
             ListFooterComponent={loadingOlder ? <ActivityIndicator size="small" color={theme.accent} style={{ marginVertical: 10 }} /> : null}
@@ -5978,9 +6350,10 @@ export default function ChatScreen() {
                 theme.id === 'light' ? { backgroundColor: 'rgba(255,255,255,0.88)', borderColor: 'rgba(0,0,0,0.08)' } :
                 theme.id === 'pink' ? { backgroundColor: 'rgba(252,231,243,0.88)', borderColor: 'rgba(131,24,67,0.12)' } :
                 { backgroundColor: 'rgba(43,45,49,0.88)', borderColor: 'rgba(255,255,255,0.08)' };
-              const padStyle = ghostText ? { paddingVertical: 8, paddingHorizontal: 14 } : { paddingVertical: 7, paddingHorizontal: 16 };
+              const padStyle = ghostText ? { paddingVertical: 5, paddingHorizontal: 13 } : { paddingVertical: 5, paddingHorizontal: 14 };
+              const hChrome = ghostText ? 28 : 30;
               const maxBoxW = typingContainerWidth > 32 ? typingContainerWidth : Math.max(220, width - 32);
-              const maxInnerW = Math.max(160, maxBoxW - 30);
+              const maxInnerW = Math.max(160, maxBoxW - hChrome);
               return (
                 <View
                   onLayout={(e) => {
@@ -6013,17 +6386,17 @@ export default function ChatScreen() {
                   >
                     {ghostText ? (
                       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, maxWidth: maxInnerW }}>
-                        <View style={{ paddingTop: 2, flexShrink: 0 }}>
-                          <Ghost size={14} color={theme.accent || "#a855f7"} />
+                        <View style={{ paddingTop: 1.5, flexShrink: 0 }}>
+                          <Ghost size={13} color={theme.accent || "#a855f7"} />
                         </View>
-                        <Text style={[styles.typingText, { flexShrink: 1, lineHeight: 19 }, fontOverride]}>
+                        <Text style={[styles.typingText, { flexShrink: 1, lineHeight: 17 }, fontOverride]}>
                           <Text style={{ fontWeight: "700" }}>{typerLabel}: </Text>
                           <Text style={{ fontStyle: "italic" }}>"{ghostText}"{"\u00A0"}...</Text>
                         </Text>
                       </View>
                     ) : (
                       <View style={{ flexDirection: "row", alignItems: "center" }}>
-                        <Text numberOfLines={1} style={[styles.typingText, { lineHeight: 19 }, fontOverride]}>
+                        <Text numberOfLines={1} style={[styles.typingText, { lineHeight: 17 }, fontOverride]}>
                           {`${typerLabel} is typing\u00A0...`}
                         </Text>
                       </View>
@@ -6031,6 +6404,9 @@ export default function ChatScreen() {
                   </View>
 
                   <Animated.View
+                    ref={ghostPillRef}
+                    dataSet={{ ghostPill: "true" }}
+                    {...({ "data-ghost-pill": "true" } as any)}
                     style={[
                       styles.typingBanner,
                       bannerThemeStyle,
@@ -6053,17 +6429,17 @@ export default function ChatScreen() {
                         showsVerticalScrollIndicator={false}
                         onContentSizeChange={() => ghostScrollRef.current?.scrollToEnd({ animated: true })}
                         style={{
-                          maxHeight: GHOST_MAX_HEIGHT - 18,
+                          maxHeight: GHOST_MAX_HEIGHT - 12,
                           width: maxInnerW,
                           flexShrink: 0,
                         }}
                         contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}
                       >
                         <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, width: maxInnerW }}>
-                          <View style={{ paddingTop: 2, flexShrink: 0 }}>
-                            <Ghost size={14} color={theme.accent || "#a855f7"} />
+                          <View style={{ paddingTop: 1.5, flexShrink: 0 }}>
+                            <Ghost size={13} color={theme.accent || "#a855f7"} />
                           </View>
-                          <Text style={[styles.typingText, { flexShrink: 1, lineHeight: 19 }, fontOverride]}>
+                          <Text style={[styles.typingText, { flexShrink: 1, lineHeight: 17 }, fontOverride]}>
                             <Text style={{ fontWeight: "700", color: theme.accent || "#a855f7" }}>
                               {typerLabel}:{" "}
                             </Text>
@@ -6081,9 +6457,9 @@ export default function ChatScreen() {
                           color={isAmoled ? "#aaaaaa" : (theme.id === "light" ? "#4b5563" : "#d1d5db")}
                           shineColor={isAmoled ? "#ffffff" : (theme.id === "light" ? "#111827" : "#ffffff")}
                           spread={120}
-                          style={[styles.typingText, { color: ghostTextColor, lineHeight: 19 }, fontOverride]}
+                          style={[styles.typingText, { color: ghostTextColor, lineHeight: 17 }, fontOverride]}
                         />
-                        <Text style={[styles.typingText, { color: ghostTextColor, lineHeight: 19 }]}>
+                        <Text style={[styles.typingText, { color: ghostTextColor, lineHeight: 17 }]}>
                           {"\u00A0"}<StableTypingDots color={ghostTextColor} />
                         </Text>
                       </View>
@@ -8256,7 +8632,7 @@ const SnappyCheckmark = React.memo(({ isRead, isAmoled, theme, styles }: any) =>
 });
 
 // --- MessageRow Component for Animations & Gradients ---
-const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, isGroup, isDesktop, setReplyingTo, setEditingMsgId, setInputText, deleteMessage, isDeleting, onFinishDelete, handleApplyWallpaper, setSettingsVisible, setImageViewerUrl, setPdfViewerUrl, setPdfViewerTitle, handlePinMessage, isAmoled, styles, theme, isHighlighted, onScrollToMessage, chatAvatars, chatBlurTargetRef }: any) => {
+const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, isGroup, isDesktop, setReplyingTo, setEditingMsgId, setInputText, deleteMessage, isDeleting, isMorphHidden, onFinishDelete, handleApplyWallpaper, setSettingsVisible, setImageViewerUrl, setPdfViewerUrl, setPdfViewerTitle, handlePinMessage, isAmoled, styles, theme, isHighlighted, onScrollToMessage, chatAvatars, chatBlurTargetRef }: any) => {
   if (item.type === "wallpaper_deck" || item.type === "chat_avatar" || item.type === "msg_edit") return null;
 
   const { ref: dissolveRef, dissolving, dissolve } = useDissolve();
@@ -9241,8 +9617,8 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
               colors={item.isMe ? ["#f43f5e", "#fb7185"] : ["#be123c", "#f43f5e"]}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
-              style={bubbleStyles}
-              {...({ "data-msg-id": item.id } as any)}
+              style={[bubbleStyles, isMorphHidden && { opacity: 0 }]}
+              {...({ "data-msg-id": item.id, "data-bubble-id": item.id } as any)}
             >
               {showBubbleTail && (
                 <Svg
@@ -9288,9 +9664,9 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
             </LinearGradient>
           ) : (
             <View
-              style={bubbleStyles}
-              dataSet={{ msgId: item.id }}
-              {...({ "data-msg-id": item.id } as any)}
+              style={[bubbleStyles, isMorphHidden && { opacity: 0 }]}
+              dataSet={{ msgId: item.id, bubbleId: item.id }}
+              {...({ "data-msg-id": item.id, "data-bubble-id": item.id } as any)}
             >
               {showBubbleTail && (
                 <Svg
@@ -9361,6 +9737,7 @@ const areMessageRowsEqual = (prev: any, next: any) => {
 
   if (prev.isHighlighted !== next.isHighlighted) return false;
   if (prev.isDeleting !== next.isDeleting) return false;
+  if (prev.isMorphHidden !== next.isMorphHidden) return false;
 
   if (prev.isAmoled !== next.isAmoled) return false;
   if (prev.theme?.id !== next.theme?.id) return false;
