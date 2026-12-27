@@ -44,12 +44,17 @@ self.addEventListener('install', function(event) {
 });
 
 self.addEventListener('activate', function(event) {
+  const KEEP_CACHES = new Set(['alatext-wallpapers-v1']);
   event.waitUntil(
     caches.keys().then(function(cacheNames) {
       return Promise.all(
-        cacheNames.map(function(cacheName) {
-          return caches.delete(cacheName);
-        })
+        cacheNames
+          .filter(function(cacheName) {
+            return !KEEP_CACHES.has(cacheName);
+          })
+          .map(function(cacheName) {
+            return caches.delete(cacheName);
+          })
       );
     }).then(function() {
       return clients.claim();

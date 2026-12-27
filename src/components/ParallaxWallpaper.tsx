@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useMemo } from "react";
+import React, { useEffect, useRef, useMemo, useState } from "react";
 import {
   StyleSheet,
   View,
@@ -6,6 +6,7 @@ import {
   Animated,
   Platform,
 } from "react-native";
+import { getCachedWallpaperSync, getCachedWallpaperUrl } from "../lib/wallpaperCache";
 
 export interface ParallaxWallpaperProps {
   uri: string;
@@ -22,19 +23,56 @@ export const ParallaxWallpaper: React.FC<ParallaxWallpaperProps> = React.memo(({
   dim = 0,
   scrollY,
 }) => {
+  // Resolve wallpaper strictly through the 120 MB wallpaper-only Cache API store (Web)
+  const [resolvedUri, setResolvedUri] = useState<string>(() => {
+    if (Platform.OS === "web" && uri) {
+      return getCachedWallpaperSync(uri) || uri;
+    }
+    return uri;
+  });
+  const resolveReqRef = useRef(0);
+
+  useEffect(() => {
+    if (!uri) {
+      setResolvedUri("");
+      return;
+    }
+    if (Platform.OS !== "web") {
+      setResolvedUri(uri);
+      return;
+    }
+    const reqId = ++resolveReqRef.current;
+    const syncHit = getCachedWallpaperSync(uri);
+    if (syncHit) {
+      setResolvedUri(syncHit);
+      return;
+    }
+    getCachedWallpaperUrl(uri)
+      .then((finalUri) => {
+        if (reqId === resolveReqRef.current && finalUri) {
+          setResolvedUri(finalUri);
+        }
+      })
+      .catch(() => {
+        if (reqId === resolveReqRef.current) {
+          setResolvedUri(uri);
+        }
+      });
+  }, [uri]);
+
   // Cross-fade state between previous and active wallpaper
   const [prevUri, setPrevUri] = React.useState<string | null>(null);
   const [prevBlur, setPrevBlur] = React.useState<number>(blur);
   const [prevDim, setPrevDim] = React.useState<number>(dim);
   const fadeAnim = useRef(new Animated.Value(1)).current;
-  const currentUriRef = useRef(uri);
+  const currentUriRef = useRef(resolvedUri);
 
   useEffect(() => {
-    if (uri && currentUriRef.current && uri !== currentUriRef.current) {
+    if (resolvedUri && currentUriRef.current && resolvedUri !== currentUriRef.current) {
       setPrevUri(currentUriRef.current);
       setPrevBlur(blur);
       setPrevDim(dim);
-      currentUriRef.current = uri;
+      currentUriRef.current = resolvedUri;
       fadeAnim.setValue(0);
       Animated.timing(fadeAnim, {
         toValue: 1,
@@ -43,10 +81,10 @@ export const ParallaxWallpaper: React.FC<ParallaxWallpaperProps> = React.memo(({
       }).start(() => {
         setPrevUri(null);
       });
-    } else if (uri) {
-      currentUriRef.current = uri;
+    } else if (resolvedUri) {
+      currentUriRef.current = resolvedUri;
     }
-  }, [uri, blur, dim, fadeAnim]);
+  }, [resolvedUri, blur, dim, fadeAnim]);
 
   // Motion offsets for cursor and device tilt
   const motionAnimX = useRef(new Animated.Value(0)).current;
@@ -224,7 +262,7 @@ export const ParallaxWallpaper: React.FC<ParallaxWallpaperProps> = React.memo(({
           ]}
         >
           <Image
-            source={{ uri }}
+            source={{ uri: resolvedUri }}
             style={StyleSheet.absoluteFill}
             resizeMode="cover"
             blurRadius={blur * 20}
