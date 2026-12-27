@@ -43,10 +43,11 @@ function clamp(v: number, lo: number, hi: number): number {
 
 /**
  * Apple iOS 26 Liquid Glass Tab Bar.
- * - Floating GPU-refracted capsule bar.
- * - Active selection travels as a magnifying glass lens with bouncy spring physics.
+ * - Outer bar glass lives on a SIBLING backdrop layer (NOT an ancestor of the lens),
+ *   so the sliding selection lens samples the REAL unblurred scrolling page directly —
+ *   giving crystal-clear optical refraction with zero frosting!
  * - Press & drag horizontally across tabs; drag past either end and the ENTIRE bar
- *   rubber-band stretches after your finger, then springs cleanly back!
+ *   rubber-band stretches after your finger, then springs cleanly back.
  */
 export default function AlaGlassTabBar({
   items,
@@ -70,7 +71,7 @@ export default function AlaGlassTabBar({
   const [isDragging, setIsDragging] = useState(false);
 
   const lensX = useSharedValue(activeIndex * slotW);
-  const lensLift = useSharedValue(0); // 0 = resting pill, 1 = swollen magnifying glass bubble
+  const lensLift = useSharedValue(0);
   const barOffsetX = useSharedValue(0);
   const barScaleX = useSharedValue(1);
 
@@ -100,14 +101,12 @@ export default function AlaGlassTabBar({
       const maxX = innerW - slotW;
 
       if (rawCenter < 0) {
-        const over = rawCenter; // negative
-        const damped = Math.max(-18, over * 0.28);
+        const damped = Math.max(-18, rawCenter * 0.28);
         lensX.value = 0;
         barOffsetX.value = damped * 0.55;
         barScaleX.value = 1 + Math.min(0.08, Math.abs(damped) / 220);
       } else if (rawCenter > maxX) {
-        const over = rawCenter - maxX;
-        const damped = Math.min(18, over * 0.28);
+        const damped = Math.min(18, (rawCenter - maxX) * 0.28);
         lensX.value = maxX;
         barOffsetX.value = damped * 0.55;
         barScaleX.value = 1 + Math.min(0.08, Math.abs(damped) / 220);
@@ -152,7 +151,6 @@ export default function AlaGlassTabBar({
     [slotW, count, activeId, onSelect, lensLift, barOffsetX, barScaleX, lensX]
   );
 
-  // Native PanResponder fallback
   const barRef = useRef<View>(null);
   const panResponder = useRef(
     PanResponder.create({
@@ -174,7 +172,6 @@ export default function AlaGlassTabBar({
     })
   ).current;
 
-  // Web pointer events (silky 60/120 FPS + rubber-band stretch past either edge)
   const webPointerProps =
     Platform.OS === "web"
       ? ({
@@ -202,10 +199,7 @@ export default function AlaGlassTabBar({
       : {};
 
   const barAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: barOffsetX.value },
-      { scaleX: barScaleX.value },
-    ],
+    transform: [{ translateX: barOffsetX.value }, { scaleX: barScaleX.value }],
   }));
 
   const lensAnimatedStyle = useAnimatedStyle(() => {
@@ -219,97 +213,103 @@ export default function AlaGlassTabBar({
     };
   });
 
-  const lensWebStyle =
-    Platform.OS === "web"
-      ? ({
-          backgroundColor: isDragging
-            ? isDark
-              ? "rgba(255,255,255,0.13)"
-              : "rgba(255,255,255,0.52)"
-            : isDark
-              ? "rgba(255,255,255,0.11)"
-              : "rgba(0,0,0,0.07)",
-          backdropFilter: isDragging ? "blur(1.5px) saturate(210%) brightness(1.12)" : "none",
-          WebkitBackdropFilter: isDragging ? "blur(1.5px) saturate(210%) brightness(1.12)" : "none",
-          borderWidth: 1,
-          borderColor: isDragging
-            ? isDark
-              ? "rgba(255,255,255,0.34)"
-              : "rgba(255,255,255,0.8)"
-            : isDark
-              ? "rgba(255,255,255,0.10)"
-              : "rgba(0,0,0,0.05)",
-          boxShadow: isDragging
-            ? "0 8px 22px rgba(0,0,0,0.32), inset 0 1px 1px rgba(255,255,255,0.48), inset 0 -1px 0 rgba(255,255,255,0.12)"
-            : isDark
-              ? "inset 0 1px 0 rgba(255,255,255,0.16)"
-              : "inset 0 1px 0 rgba(255,255,255,0.7)",
-          transition: "background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.2s ease",
-        } as any)
-      : {
-          backgroundColor: isDark ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.08)",
-        };
-
   return (
     <Animated.View style={[barAnimatedStyle, style]}>
+      {/* Outer wrapper has NO backdrop-filter so the sibling bar & lens both sample real live pixels */}
       <View
         ref={barRef}
-        {...alaGlassHostProps}
         {...panResponder.panHandlers}
         {...webPointerProps}
         style={[
           styles.pill,
-          {
-            width,
-            backgroundColor: isDark ? "rgba(22,24,30,0.42)" : "rgba(255,255,255,0.68)",
-            borderColor: isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.08)",
-          },
-          alaGlassHostStyle,
-          Platform.OS === "web" ? ({ touchAction: "none", userSelect: "none", cursor: isDragging ? "grabbing" : "pointer" } as any) : null,
+          { width },
+          Platform.OS === "web"
+            ? ({ touchAction: "none", userSelect: "none", cursor: isDragging ? "grabbing" : "pointer" } as any)
+            : null,
         ]}
       >
-        <AlaGlassLayer
-          surface="liquid"
-          floating={true}
-          tint={isDark ? 0.22 : 0.14}
-          blur={2}
-          thickness={0.72}
-          saturation={1.85}
-          rimShine={isDark ? 0.55 : 0.70}
-          optics={{
-            tintColor: isDark ? "rgb(22, 24, 30)" : "rgb(255, 255, 255)",
-            refraction: 2.0,
-            dispersion: 0.30,
-          }}
-        />
-        {Platform.OS !== "web" && (
-          <BlurView
-            blurTarget={blurTargetRef}
-            blurMethod="dimezisBlurView"
-            experimentalBlurMethod="dimezisBlurView"
-            blurReductionFactor={4}
-            intensity={Platform.OS === "android" ? 50 : 30}
-            tint={isDark ? "dark" : "light"}
-            style={StyleSheet.absoluteFill}
-            pointerEvents="none"
+        {/* Sibling #1: Clear optical liquid glass bar background (0 blur, crisp rim) */}
+        <View
+          pointerEvents="none"
+          {...alaGlassHostProps}
+          style={[
+            StyleSheet.absoluteFill,
+            styles.barGlassBg,
+            {
+              backgroundColor: isDark ? "rgba(20,22,28,0.20)" : "rgba(255,255,255,0.22)",
+            },
+            alaGlassHostStyle,
+          ]}
+        >
+          <AlaGlassLayer
+            surface="liquid"
+            floating={true}
+            tint={isDark ? 0.18 : 0.12}
+            blur={0}
+            thickness={0.72}
+            saturation={1.85}
+            rimShine={isDark ? 0.45 : 0.65}
+            optics={{
+              tintColor: isDark ? "rgb(20, 22, 28)" : "rgb(255, 255, 255)",
+              refraction: 1.9,
+              dispersion: 0.28,
+            }}
           />
-        )}
+          {Platform.OS !== "web" && (
+            <BlurView
+              blurTarget={blurTargetRef}
+              blurMethod="dimezisBlurView"
+              experimentalBlurMethod="dimezisBlurView"
+              blurReductionFactor={4}
+              intensity={Platform.OS === "android" ? 50 : 30}
+              tint={isDark ? "dark" : "light"}
+              style={StyleSheet.absoluteFill}
+              pointerEvents="none"
+            />
+          )}
+        </View>
 
-        {/* Sliding magnifying selection lens */}
+        {/* Sibling #2: Real crystal-clear refracting magnifying glass selection lens (ZERO frost!) */}
         <Animated.View
           pointerEvents="none"
           style={[
-            styles.lens,
+            styles.lensWrap,
             {
               width: slotW,
               height: LENS_H,
               left: BAR_PAD,
               top: BAR_PAD,
             },
-            lensWebStyle,
             lensAnimatedStyle,
           ]}
-        />
+        >
+          <View
+            {...alaGlassHostProps}
+            style={[
+              StyleSheet.absoluteFill,
+              styles.lensGlass,
+              {
+                backgroundColor: isDark ? "rgba(255,255,255,0.04)" : "rgba(255,255,255,0.12)",
+              },
+              alaGlassHostStyle,
+            ]}
+          >
+            <AlaGlassLayer
+              surface="liquid"
+              floating={false}
+              tint={isDark ? 0.04 : 0.06}
+              blur={0}
+              thickness={0.95}
+              saturation={2.1}
+              rimShine={isDark ? 0.62 : 0.85}
+              optics={{
+                tintColor: isDark ? "rgb(18, 20, 26)" : "rgb(255, 255, 255)",
+                refraction: isDragging ? 2.8 : 2.1,
+                dispersion: isDragging ? 0.56 : 0.36,
+              }}
+            />
+          </View>
+        </Animated.View>
 
         {/* Tab items */}
         <View pointerEvents="none" style={styles.itemsRow}>
@@ -318,8 +318,8 @@ export default function AlaGlassTabBar({
             const iconColor = isActive
               ? accentColor
               : isDark
-                ? "rgba(255,255,255,0.68)"
-                : "rgba(0,0,0,0.6)";
+                ? "rgba(255,255,255,0.72)"
+                : "rgba(0,0,0,0.62)";
             return (
               <View
                 key={item.id}
@@ -358,15 +358,21 @@ const styles = StyleSheet.create({
   pill: {
     height: BAR_H,
     borderRadius: BAR_H * 0.5,
-    borderWidth: 1,
     padding: BAR_PAD,
     position: "relative",
     justifyContent: "center",
+    overflow: "visible",
   },
-  lens: {
+  barGlassBg: {
+    borderRadius: BAR_H * 0.5,
+    zIndex: 0,
+  },
+  lensWrap: {
     position: "absolute",
-    borderRadius: LENS_H * 0.5,
     zIndex: 1,
+  },
+  lensGlass: {
+    borderRadius: LENS_H * 0.5,
   },
   itemsRow: {
     flex: 1,

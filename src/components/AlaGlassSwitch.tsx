@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { PanResponder, Platform, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
+import { PanResponder, Platform, Pressable, StyleSheet, type StyleProp, type ViewStyle } from "react-native";
 import Animated, {
   interpolateColor,
   useAnimatedStyle,
@@ -7,6 +7,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
+import { AlaGlassLayer, alaGlassHostProps, alaGlassHostStyle } from "./AlaLiquidGlass";
 
 export type AlaGlassSwitchProps = {
   value: boolean;
@@ -26,8 +27,9 @@ const MAX_X = TRACK_W - KNOB_W - PAD * 2; // 16px travel
 
 /**
  * Apple iOS 26 Liquid Glass Switch.
- * Tap OR swipe horizontally — the pill knob swells into a clear translucent glass droplet
- * as it glides across the track, then settles softly back to crisp solid white.
+ * Tap OR swipe horizontally — the solid white pill knob turns into a REAL crystal-clear
+ * GPU-refracting glass droplet (`blur: 0`, zero frost!) as it glides across the track,
+ * then settles softly back into crisp solid white.
  */
 export default function AlaGlassSwitch({
   value,
@@ -60,7 +62,7 @@ export default function AlaGlassSwitch({
     setTimeout(() => {
       setIsPressed(false);
       swell.value = withSpring(0, { damping: 16, stiffness: 250, mass: 0.72 });
-    }, 220);
+    }, 260);
   };
 
   const panResponder = useRef(
@@ -92,7 +94,7 @@ export default function AlaGlassSwitch({
         setTimeout(() => {
           setIsPressed(false);
           swell.value = withSpring(0, { damping: 16, stiffness: 250, mass: 0.72 });
-        }, 120);
+        }, 160);
       },
       onPanResponderTerminate: () => {
         setIsPressed(false);
@@ -113,43 +115,42 @@ export default function AlaGlassSwitch({
     return {
       transform: [
         { translateX: p * MAX_X },
-        { scaleX: 1 + s * 0.18 + midStretch },
-        { scaleY: 1 + s * 0.2 },
+        { scaleX: 1 + s * 0.22 + midStretch },
+        { scaleY: 1 + s * 0.24 },
       ],
     };
   });
 
-  const knobWebGlass =
-    Platform.OS === "web"
-      ? ({
-          backgroundColor: isPressed ? "rgba(255,255,255,0.22)" : "#ffffff",
-          backdropFilter: isPressed ? "blur(3px) saturate(210%) brightness(1.12)" : "none",
-          WebkitBackdropFilter: isPressed ? "blur(3px) saturate(210%) brightness(1.12)" : "none",
-          borderWidth: 1,
-          borderColor: isPressed ? "rgba(255,255,255,0.52)" : "rgba(0,0,0,0.04)",
-          boxShadow: isPressed
-            ? "0 6px 18px rgba(0,0,0,0.34), inset 0 1px 1px rgba(255,255,255,0.72), inset 0 -1px 1px rgba(255,255,255,0.22)"
-            : "0 2px 6px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.9)",
-          transition: "background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.2s ease",
-        } as any)
-      : {
-          backgroundColor: isPressed ? "rgba(255,255,255,0.78)" : "#ffffff",
-        };
+  const solidKnobStyle = useAnimatedStyle(() => ({
+    opacity: Math.max(0, 1 - swell.value * 1.15),
+  }));
+
+  const glassKnobStyle = useAnimatedStyle(() => ({
+    opacity: Math.min(1, Math.max(0, swell.value * 1.2)),
+  }));
 
   return (
     <Pressable
       {...(Platform.OS !== "web" ? panResponder.panHandlers : {})}
       onPress={Platform.OS === "web" && !disabled ? () => pulseSwell(!value) : undefined}
-      onPressIn={Platform.OS === "web" && !disabled ? () => {
-        setIsPressed(true);
-        swell.value = withSpring(1, { damping: 14, stiffness: 320, mass: 0.65 });
-      } : undefined}
-      onPressOut={Platform.OS === "web" ? () => {
-        setTimeout(() => {
-          setIsPressed(false);
-          swell.value = withSpring(0, { damping: 16, stiffness: 250, mass: 0.72 });
-        }, 120);
-      } : undefined}
+      onPressIn={
+        Platform.OS === "web" && !disabled
+          ? () => {
+              setIsPressed(true);
+              swell.value = withSpring(1, { damping: 14, stiffness: 320, mass: 0.65 });
+            }
+          : undefined
+      }
+      onPressOut={
+        Platform.OS === "web"
+          ? () => {
+              setTimeout(() => {
+                setIsPressed(false);
+                swell.value = withSpring(0, { damping: 16, stiffness: 250, mass: 0.72 });
+              }, 160);
+            }
+          : undefined
+      }
       accessibilityRole="switch"
       accessibilityState={{ checked: value, disabled }}
       style={[
@@ -159,7 +160,38 @@ export default function AlaGlassSwitch({
       ]}
     >
       <Animated.View style={[styles.track, trackAnimatedStyle]}>
-        <Animated.View pointerEvents="none" style={[styles.knob, knobWebGlass, knobAnimatedStyle]} />
+        <Animated.View pointerEvents="none" style={[styles.knobWrap, knobAnimatedStyle]}>
+          {/* Real crystal-clear GPU refracting glass droplet while pressing/sliding (ZERO frost!) */}
+          <Animated.View
+            {...alaGlassHostProps}
+            style={[
+              StyleSheet.absoluteFill,
+              styles.knobCapsule,
+              alaGlassHostStyle,
+              glassKnobStyle,
+            ]}
+          >
+            <AlaGlassLayer
+              surface="liquid"
+              disabled={!isPressed}
+              tint={0.02}
+              blur={0}
+              thickness={1.0}
+              saturation={2.2}
+              rimShine={0.78}
+              optics={{
+                tintColor: "rgb(20, 22, 28)",
+                refraction: 2.6,
+                dispersion: 0.48,
+              }}
+            />
+          </Animated.View>
+
+          {/* Crisp solid white knob at rest */}
+          <Animated.View
+            style={[StyleSheet.absoluteFill, styles.solidKnob, solidKnobStyle]}
+          />
+        </Animated.View>
       </Animated.View>
     </Pressable>
   );
@@ -174,9 +206,16 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     overflow: "visible",
   },
-  knob: {
+  knobWrap: {
     width: KNOB_W,
     height: KNOB_H,
+    borderRadius: KNOB_H * 0.5,
+  },
+  knobCapsule: {
+    borderRadius: KNOB_H * 0.5,
+  },
+  solidKnob: {
+    backgroundColor: "#ffffff",
     borderRadius: KNOB_H * 0.5,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },

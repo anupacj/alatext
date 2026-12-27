@@ -400,8 +400,10 @@ export function AlaGlassLayer({
 
     const measure = () => {
       const rect = host.getBoundingClientRect();
-      const nw = Math.round(rect.width);
-      const nh = Math.round(rect.height);
+      // Prefer unscaled layout box (offsetWidth/Height) so clip-path & SVG filter match
+      // local coordinates even while the host is scaling with transform springs.
+      const nw = Math.round((host as HTMLElement).offsetWidth || rect.width);
+      const nh = Math.round((host as HTMLElement).offsetHeight || rect.height);
       if (nw < 12 || nh < 12) return;
       const cs = window.getComputedStyle(host);
       const rawR = parseFloat(cs.borderTopLeftRadius) || nh / 2;

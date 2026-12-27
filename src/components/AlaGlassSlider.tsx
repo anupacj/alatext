@@ -6,6 +6,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
+import { AlaGlassLayer, alaGlassHostProps, alaGlassHostStyle } from "./AlaLiquidGlass";
 
 export type AlaGlassSliderProps = {
   value: number;
@@ -22,8 +23,8 @@ export type AlaGlassSliderProps = {
 
 const THUMB_REST_W = 32;
 const THUMB_REST_H = 20;
-const THUMB_ACTIVE_W = 46;
-const THUMB_ACTIVE_H = 30;
+const LENS_W = 46;
+const LENS_H = 30;
 const TRACK_H = 6;
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -32,9 +33,10 @@ function clamp(v: number, lo: number, hi: number): number {
 
 /**
  * Apple iOS 26 Liquid Glass Slider.
- * At rest: crisp wide white capsule thumb on a rounded track.
- * While dragging: thumb opens into a wide crystal-clear magnifying glass lens that
- * subtly stretches with drag velocity, then springs softly back on release.
+ * At rest: crisp solid white capsule thumb.
+ * While dragging: solid white crossfades into a REAL crystal-clear GPU-refracting magnifying
+ * glass lens (`blur: 0`, Snell's Law capsule bend + RGB prism edge) that bends the track
+ * right underneath it and stretches with velocity — ZERO frosting!
  */
 export default function AlaGlassSlider({
   value,
@@ -65,13 +67,12 @@ export default function AlaGlassSlider({
 
   const [isDragging, setIsDragging] = useState(false);
   const progress = useSharedValue(ratioFromValue(value));
-  const openAnim = useSharedValue(0); // 0 = white pill, 1 = wide clear glass lens
+  const openAnim = useSharedValue(0);
   const stretchX = useSharedValue(1);
 
   useEffect(() => {
     if (!draggingRef.current) {
-      const target = ratioFromValue(value);
-      progress.value = withSpring(target, { damping: 24, stiffness: 320, mass: 0.7 });
+      progress.value = withSpring(ratioFromValue(value), { damping: 24, stiffness: 320, mass: 0.7 });
       lastEmittedRef.current = value;
     }
   }, [value, ratioFromValue, progress]);
@@ -97,7 +98,7 @@ export default function AlaGlassSlider({
       if (w <= 0) return;
       const now = Date.now();
       const dt = Math.max(8, now - lastTRef.current);
-      const vx = Math.abs(clientX - lastXRef.current) / dt; // px/ms
+      const vx = Math.abs(clientX - lastXRef.current) / dt;
       lastXRef.current = clientX;
       lastTRef.current = now;
 
@@ -105,8 +106,7 @@ export default function AlaGlassSlider({
       const rawR = (clientX - trackLeftRef.current - THUMB_REST_W * 0.5) / usable;
       const r = emitFromRatio(rawR);
       progress.value = r;
-      const targetStretch = clamp(1 + vx * 0.14, 1, 1.18);
-      stretchX.value = withTiming(targetStretch, { duration: 75 });
+      stretchX.value = withTiming(clamp(1 + vx * 0.14, 1, 1.18), { duration: 75 });
     },
     [emitFromRatio, progress, stretchX]
   );
@@ -133,7 +133,6 @@ export default function AlaGlassSlider({
     stretchX.value = withSpring(1, { damping: 15, stiffness: 280, mass: 0.6 });
   }, [openAnim, stretchX]);
 
-  // Native PanResponder (used on iOS / Android)
   const panResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => Platform.OS !== "web" && !disabled,
@@ -141,20 +140,15 @@ export default function AlaGlassSlider({
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (e) => {
         const pageX = e.nativeEvent.pageX;
-        (trackRef.current as any)?.measureInWindow?.((x: number) => {
-          startDrag(pageX, x);
-        });
+        (trackRef.current as any)?.measureInWindow?.((x: number) => startDrag(pageX, x));
         startDrag(pageX);
       },
-      onPanResponderMove: (e) => {
-        updateFromClientX(e.nativeEvent.pageX);
-      },
+      onPanResponderMove: (e) => updateFromClientX(e.nativeEvent.pageX),
       onPanResponderRelease: () => endDrag(),
       onPanResponderTerminate: () => endDrag(),
     })
   ).current;
 
-  // Web pointer capture handlers (60/120 FPS, never fights ScrollView)
   const webPointerHandlers =
     Platform.OS === "web"
       ? ({
@@ -183,21 +177,29 @@ export default function AlaGlassSlider({
         } as any)
       : {};
 
-  const thumbAnimatedStyle = useAnimatedStyle(() => {
+  // Fixed unscaled 46x30 lens wrapper so the SVG displacement map NEVER rebuilds mid-drag.
+  const thumbWrapAnimatedStyle = useAnimatedStyle(() => {
     const o = openAnim.value;
-    const w = THUMB_REST_W + (THUMB_ACTIVE_W - THUMB_REST_W) * o;
-    const h = THUMB_REST_H + (THUMB_ACTIVE_H - THUMB_REST_H) * o;
     const usable = Math.max(0, trackW - THUMB_REST_W);
     const center = THUMB_REST_W * 0.5 + progress.value * usable;
+    const sx = (THUMB_REST_W / LENS_W + (1 - THUMB_REST_W / LENS_W) * o) * stretchX.value;
+    const sy =
+      (THUMB_REST_H / LENS_H + (1 - THUMB_REST_H / LENS_H) * o) *
+      (1 - (stretchX.value - 1) * 0.25);
     return {
-      width: w,
-      height: h,
-      borderRadius: h * 0.5,
-      left: center - w * 0.5,
-      top: (36 - h) * 0.5,
-      transform: [{ scaleX: stretchX.value }, { scaleY: 1 - (stretchX.value - 1) * 0.28 }],
+      left: center - LENS_W * 0.5,
+      top: (36 - LENS_H) * 0.5,
+      transform: [{ scaleX: sx }, { scaleY: sy }],
     };
   }, [trackW]);
+
+  const solidFillAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: Math.max(0, 1 - openAnim.value * 1.15),
+  }));
+
+  const glassLensAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: Math.min(1, Math.max(0, openAnim.value * 1.2)),
+  }));
 
   const fillAnimatedStyle = useAnimatedStyle(() => {
     const usable = Math.max(0, trackW - THUMB_REST_W);
@@ -215,24 +217,6 @@ export default function AlaGlassSlider({
     };
   });
 
-  const thumbWebGlassStyle =
-    Platform.OS === "web"
-      ? ({
-          backgroundColor: isDragging ? "rgba(255, 255, 255, 0.14)" : thumbTintColor,
-          backdropFilter: isDragging ? "blur(1.5px) saturate(210%) brightness(1.14)" : "none",
-          WebkitBackdropFilter: isDragging ? "blur(1.5px) saturate(210%) brightness(1.14)" : "none",
-          borderWidth: 1,
-          borderColor: isDragging ? "rgba(255,255,255,0.42)" : "rgba(0,0,0,0.06)",
-          boxShadow: isDragging
-            ? "0 8px 22px rgba(0,0,0,0.34), inset 0 1px 1px rgba(255,255,255,0.68), inset 0 -1px 1px rgba(255,255,255,0.22)"
-            : "0 2px 8px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.9)",
-          transition: "background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.2s ease",
-          cursor: disabled ? "default" : isDragging ? "grabbing" : "grab",
-        } as any)
-      : {
-          backgroundColor: isDragging ? "rgba(255,255,255,0.72)" : thumbTintColor,
-        };
-
   return (
     <View
       ref={trackRef}
@@ -248,7 +232,9 @@ export default function AlaGlassSlider({
       style={[
         styles.container,
         disabled && { opacity: 0.45 },
-        Platform.OS === "web" ? ({ touchAction: "none", userSelect: "none" } as any) : null,
+        Platform.OS === "web"
+          ? ({ touchAction: "none", userSelect: "none", cursor: disabled ? "default" : isDragging ? "grabbing" : "grab" } as any)
+          : null,
         style,
       ]}
     >
@@ -270,11 +256,44 @@ export default function AlaGlassSlider({
         />
       </Animated.View>
 
-      {/* Morphing white pill -> clear magnifying glass lens thumb */}
-      <Animated.View
-        pointerEvents="none"
-        style={[styles.thumb, thumbWebGlassStyle, thumbAnimatedStyle]}
-      />
+      {/* Fixed-size thumb container scaled via GPU transform */}
+      <Animated.View pointerEvents="none" style={[styles.thumbWrap, thumbWrapAnimatedStyle]}>
+        {/* Real crystal-clear GPU refracting glass lens (ZERO frost!) */}
+        <Animated.View
+          {...alaGlassHostProps}
+          style={[
+            StyleSheet.absoluteFill,
+            styles.glassCapsule,
+            alaGlassHostStyle,
+            glassLensAnimatedStyle,
+          ]}
+        >
+          <AlaGlassLayer
+            surface="liquid"
+            disabled={!isDragging}
+            tint={0.02}
+            blur={0}
+            thickness={1.0}
+            saturation={2.15}
+            rimShine={0.75}
+            optics={{
+              tintColor: "rgb(20, 22, 28)",
+              refraction: 2.7,
+              dispersion: 0.52,
+            }}
+          />
+        </Animated.View>
+
+        {/* Solid white capsule at rest */}
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFill,
+            styles.solidThumb,
+            { backgroundColor: thumbTintColor },
+            solidFillAnimatedStyle,
+          ]}
+        />
+      </Animated.View>
     </View>
   );
 }
@@ -297,8 +316,16 @@ const styles = StyleSheet.create({
     height: "100%",
     borderRadius: TRACK_H * 0.5,
   },
-  thumb: {
+  thumbWrap: {
     position: "absolute",
+    width: LENS_W,
+    height: LENS_H,
+  },
+  glassCapsule: {
+    borderRadius: LENS_H * 0.5,
+  },
+  solidThumb: {
+    borderRadius: LENS_H * 0.5,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.28,
