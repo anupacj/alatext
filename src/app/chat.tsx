@@ -50,7 +50,7 @@ import {
 } from "../lib/chatCache";
 import { AppleIntelligenceGlow } from "../components/AppleIntelligenceGlow";
 import { FloatingHearts } from "../components/FloatingHearts";
-import { SleepyByeBlocker } from "../components/SleepyByeBlocker";
+import { SleepyByeBlocker, type SleepyByeNote, type SleepyByeNotesState } from "../components/SleepyByeBlocker";
 import { BlurRevealShimmerText } from "../components/BlurRevealShimmerText";
 import { ParallaxWallpaper } from "../components/ParallaxWallpaper";
 import { detectEndlessByes, countByesInText } from "../lib/byeDetector";
@@ -1966,6 +1966,206 @@ export default function ChatScreen() {
   }, [isDesktop]);
 
   // Listen for context menu resolution requests from AlaContextMenu
+  // Sleepy Bye "one more thing..." real-time notes (strictly 1 message + 1 reply per block)
+  const [sleepyByeNotes, setSleepyByeNotes] = useState<SleepyByeNotesState>({
+    firstNote: null,
+    replyNote: null,
+  });
+  const [sleepyPartnerTypingName, setSleepyPartnerTypingName] = useState<string | null>(null);
+  const [sleepyPartnerTypingMode, setSleepyPartnerTypingMode] = useState<"first" | "reply" | null>(null);
+  const [sleepyAuroraPulseKey, setSleepyAuroraPulseKey] = useState(0);
+  const sleepyTypingTimeoutRef = useRef<any>(null);
+  const sleepyByeNotesRef = useRef<SleepyByeNotesState>({ firstNote: null, replyNote: null });
+  sleepyByeNotesRef.current = sleepyByeNotes;
+
+  const sleepyBlockKey = useMemo(() => {
+    if (!chatBlockedUntil) return "";
+    const ts = new Date(chatBlockedUntil).getTime();
+    return Number.isFinite(ts) ? String(Math.floor(ts / 60000)) : "";
+  }, [chatBlockedUntil]);
+
+  const myDisplayName =
+    myProfile?.display_name ||
+    myProfile?.username ||
+    user?.user_metadata?.username ||
+    user?.user_metadata?.name ||
+    "Me";
+
+  useEffect(() => {
+    const chatIdStr = Array.isArray(id) ? id[0] : String(id || "");
+    if (!chatIdStr || !sleepyBlockKey) {
+      setSleepyByeNotes({ firstNote: null, replyNote: null });
+      return;
+    }
+    let active = true;
+    let cloudLoaded = false;
+    const settingKey = `sleepy_bye_notes_${chatIdStr}_${sleepyBlockKey}`;
+    const cacheKey = `@${settingKey}`;
+
+    AsyncStorage.getItem(cacheKey)
+      .then((raw) => {
+        if (!active || cloudLoaded || !raw) return;
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === "object") {
+            setSleepyByeNotes({
+              firstNote: parsed.firstNote || null,
+              replyNote: parsed.replyNote || null,
+            });
+          }
+        } catch {}
+      })
+      .catch(() => {});
+
+    const fetchNotes = async () => {
+      try {
+        const { data, error } = await supabase
+          .from("app_settings")
+          .select("value")
+          .eq("key", settingKey)
+          .maybeSingle();
+        if (!active || error) return;
+        cloudLoaded = true;
+        if (data?.value && typeof data.value === "object") {
+          const v = data.value as SleepyByeNotesState;
+          const next: SleepyByeNotesState = {
+            firstNote: v.firstNote || null,
+            replyNote: v.replyNote || null,
+          };
+          sleepyByeNotesRef.current = next;
+          setSleepyByeNotes(next);
+          AsyncStorage.setItem(cacheKey, JSON.stringify(next)).catch(() => {});
+        }
+      } catch {}
+    };
+
+    fetchNotes();
+
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      const onFocus = () => fetchNotes();
+      const onVis = () => {
+        if (typeof document !== "undefined" && document.visibilityState === "visible") {
+          fetchNotes();
+        }
+      };
+      window.addEventListener("focus", onFocus);
+      document.addEventListener("visibilitychange", onVis);
+      return () => {
+        active = false;
+        window.removeEventListener("focus", onFocus);
+        document.removeEventListener("visibilitychange", onVis);
+      };
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [id, sleepyBlockKey]);
+
+  const handleSleepyByeNoteTyping = useCallback(
+    (isTyping: boolean, mode: "first" | "reply") => {
+      if (!user?.id || !typingChannelRef.current) return;
+      try {
+        typingChannelRef.current.send({
+          type: "broadcast",
+          event: "sleepy_bye_typing",
+          payload: {
+            sender_id: user.id,
+            senderName: myDisplayName,
+            isTyping,
+            mode,
+            blockKey: sleepyBlockKey,
+          },
+        });
+      } catch {}
+    },
+    [user?.id, myDisplayName, sleepyBlockKey]
+  );
+
+  const handleSendSleepyByeNote = useCallback(
+    async (text: string, mode: "first" | "reply", replyTarget?: SleepyByeNote | null) => {
+      const chatIdStr = Array.isArray(id) ? id[0] : String(id || "");
+      const clean = text.trim();
+      if (!clean || !chatIdStr || !user?.id) return;
+
+      const cur = sleepyByeNotesRef.current;
+      if (mode === "first" && cur.firstNote) return;
+      if (mode === "reply" && (cur.replyNote || !cur.firstNote || cur.firstNote.senderId === user.id)) return;
+
+      // 1. Persist as a real message so it shows up in chat history after the block lifts
+      let insertedId: string | undefined;
+      let createdAt = new Date().toISOString();
+      try {
+        const { data: inserted, error: insertErr } = await supabase
+          .from("messages")
+          .insert({
+            chat_id: chatIdStr,
+            sender_id: user.id,
+            content: clean,
+            type: "text",
+            reply_to_id: mode === "reply" && replyTarget?.msgId ? replyTarget.msgId : null,
+            reply_to_content: mode === "reply" && replyTarget?.text ? replyTarget.text : null,
+            reply_to_sender: mode === "reply" && replyTarget?.senderName ? replyTarget.senderName : null,
+          })
+          .select("id, created_at")
+          .single();
+        if (!insertErr && inserted) {
+          insertedId = inserted.id;
+          if (inserted.created_at) createdAt = inserted.created_at;
+        }
+      } catch (err) {
+        console.warn("Sleepy bye message insert failed:", err);
+      }
+
+      const note: SleepyByeNote = {
+        senderId: user.id,
+        senderName: myDisplayName,
+        text: clean,
+        createdAt,
+        msgId: insertedId,
+      };
+
+      const next: SleepyByeNotesState =
+        mode === "first"
+          ? { firstNote: note, replyNote: cur.replyNote }
+          : { firstNote: cur.firstNote, replyNote: note };
+
+      sleepyByeNotesRef.current = next;
+      setSleepyByeNotes(next);
+
+      if (sleepyBlockKey) {
+        const settingKey = `sleepy_bye_notes_${chatIdStr}_${sleepyBlockKey}`;
+        AsyncStorage.setItem(`@${settingKey}`, JSON.stringify(next)).catch(() => {});
+        try {
+          await supabase
+            .from("app_settings")
+            .upsert(
+              { key: settingKey, value: next, updated_at: new Date().toISOString() },
+              { onConflict: "key" }
+            );
+        } catch (err) {
+          console.warn("Sleepy bye note persist failed:", err);
+        }
+      }
+
+      if (typingChannelRef.current) {
+        try {
+          typingChannelRef.current.send({
+            type: "broadcast",
+            event: "sleepy_bye_note",
+            payload: {
+              sender_id: user.id,
+              mode,
+              note,
+              blockKey: sleepyBlockKey,
+            },
+          });
+        } catch {}
+      }
+    },
+    [id, user?.id, myDisplayName, sleepyBlockKey]
+  );
+
   // Message Reactions State (synced via app_settings + Realtime broadcast)
   const [reactionsMap, setReactionsMap] = useState<Record<string, Record<string, string>>>({});
   const reactionsMapRef = useRef<Record<string, Record<string, string>>>({});
@@ -3474,6 +3674,41 @@ export default function ChatScreen() {
           AsyncStorage.setItem(`chat_${id}_reactions`, JSON.stringify(next)).catch(() => {});
           return next;
         });
+      })
+      .on("broadcast", { event: "sleepy_bye_typing" }, (payload: any) => {
+        const p = payload?.payload;
+        if (!p || p.sender_id === user.id) return;
+        if (sleepyTypingTimeoutRef.current) clearTimeout(sleepyTypingTimeoutRef.current);
+        if (p.isTyping) {
+          setSleepyPartnerTypingName(p.senderName || "Partner");
+          setSleepyPartnerTypingMode(p.mode === "reply" ? "reply" : "first");
+          sleepyTypingTimeoutRef.current = setTimeout(() => {
+            setSleepyPartnerTypingName(null);
+            setSleepyPartnerTypingMode(null);
+          }, 4200);
+        } else {
+          setSleepyPartnerTypingName(null);
+          setSleepyPartnerTypingMode(null);
+        }
+      })
+      .on("broadcast", { event: "sleepy_bye_note" }, (payload: any) => {
+        const p = payload?.payload;
+        if (!p || p.sender_id === user.id || !p.note) return;
+        if (sleepyTypingTimeoutRef.current) clearTimeout(sleepyTypingTimeoutRef.current);
+        setSleepyPartnerTypingName(null);
+        setSleepyPartnerTypingMode(null);
+        setSleepyByeNotes((prev) => {
+          const next: SleepyByeNotesState =
+            p.mode === "reply"
+              ? { firstNote: prev.firstNote, replyNote: prev.replyNote || p.note }
+              : { firstNote: prev.firstNote || p.note, replyNote: prev.replyNote };
+          sleepyByeNotesRef.current = next;
+          if (p.blockKey) {
+            AsyncStorage.setItem(`@sleepy_bye_notes_${id}_${p.blockKey}`, JSON.stringify(next)).catch(() => {});
+          }
+          return next;
+        });
+        setSleepyAuroraPulseKey((k) => k + 1);
       })
       .on("broadcast", { event: "wallpaper_sync" }, (payload: any) => {
         const p = payload?.payload;
@@ -5213,10 +5448,21 @@ export default function ChatScreen() {
         blockedUntil={chatBlockedUntil}
         quote={chatBlockQuote}
         targetUsername={myProfile?.display_name || myProfile?.username || user?.user_metadata?.username || user?.user_metadata?.name || "sleepyhead"}
+        currentUserId={user?.id || ""}
+        currentUserName={myDisplayName}
+        notes={sleepyByeNotes}
+        partnerTypingName={sleepyPartnerTypingName}
+        partnerTypingMode={sleepyPartnerTypingMode}
+        auroraPulseKey={sleepyAuroraPulseKey}
+        onSendNote={handleSendSleepyByeNote}
+        onNoteTyping={handleSleepyByeNoteTyping}
         onUnlocked={() => {
           setChatBlockedUntil(null);
           setChatBlockQuote(null);
           setChatBlockedByMsgId(null);
+          setSleepyByeNotes({ firstNote: null, replyNote: null });
+          setSleepyPartnerTypingName(null);
+          setSleepyPartnerTypingMode(null);
           // 60s cooldown so unlocking or dismissing doesn't immediately re-trap users while allowing re-testing
           const now = Date.now();
           const COOLDOWN_DURATION = 60 * 1000;
