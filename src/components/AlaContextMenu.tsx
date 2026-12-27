@@ -37,6 +37,7 @@ import { useTheme } from "../context/ThemeContext";
 import { useAlaPin } from "../context/AlaPinContext";
 import { isFullscreenActive, tryEnterFullscreen, exitFullscreen } from "../lib/fullscreen";
 import { AlaGlassLayer, alaGlassHostProps, alaGlassHostStyle } from "./AlaLiquidGlass";
+import { LottieSticker } from "./LottieSticker";
 import {
   MENU_PHYSICS,
   MENU_SPRINGS,
@@ -61,7 +62,7 @@ const EXTRA_REACTIONS = ["🔥", "🎉", "😍", "🥺", "💯", "👏", "🫶",
 const SEED_SIZE = 44;
 const MENU_W = 246;
 const REACTION_PILL_H = 48;
-const STACK_GAP = 10;
+const STACK_GAP = 14;
 
 type BubbleRect = {
   top: number;
@@ -100,6 +101,7 @@ export default function AlaContextMenu() {
   const [copied, setCopied] = useState(false);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [measuredH, setMeasuredH] = useState(250);
+  const [actualBubbleH, setActualBubbleH] = useState<number>(0);
 
   const backdropRef = useRef<any>(null);
   const bubbleRef = useRef<any>(null);
@@ -140,6 +142,78 @@ export default function AlaContextMenu() {
     wasOpen: false,
   });
 
+  const computeMessageStack = useCallback(
+    (
+      rect: BubbleRect,
+      item: any,
+      menuH: number,
+      overrideBubbleH?: number
+    ) => {
+      const screenW = typeof window !== "undefined" ? window.innerWidth : 360;
+      const screenH = typeof window !== "undefined" ? window.innerHeight : 640;
+      const sidePad = 14;
+      const topSafe = 22;
+      const bottomSafe = 18;
+
+      const rawH = overrideBubbleH && overrideBubbleH > 10 ? overrideBubbleH : rect.height;
+      const clampedH = Math.min(rawH, Math.max(120, screenH * 0.44));
+      const scaleExtra = Math.ceil(clampedH * 0.04) + 2; // room for scale(1.035) lift
+      const effectiveBubbleH = clampedH + scaleExtra;
+
+      const clampedW = Math.min(rect.width, screenW - sidePad * 2);
+      const clampedLeft = Math.min(Math.max(sidePad, rect.left), screenW - clampedW - sidePad);
+      const isRightAligned = !!item?.isMe || rect.left + rect.width * 0.5 > screenW * 0.54;
+
+      const totalStack = REACTION_PILL_H + STACK_GAP + effectiveBubbleH + STACK_GAP + menuH;
+      const minBubbleTop = topSafe + REACTION_PILL_H + STACK_GAP;
+      const maxBubbleTop = screenH - bottomSafe - menuH - STACK_GAP - effectiveBubbleH;
+
+      let targetBubbleTop = rect.top;
+      if (totalStack <= screenH - topSafe - bottomSafe) {
+        targetBubbleTop = Math.min(Math.max(minBubbleTop, rect.top), maxBubbleTop);
+      } else {
+        targetBubbleTop = Math.max(minBubbleTop, Math.min(rect.top, screenH * 0.24));
+      }
+
+      // Ensure menu never overlaps the scaled bubble bottom
+      const idealMenuY = targetBubbleTop + effectiveBubbleH + STACK_GAP;
+      const menuY =
+        idealMenuY + menuH <= screenH - bottomSafe
+          ? idealMenuY
+          : Math.max(minBubbleTop + 60, screenH - bottomSafe - menuH);
+
+      // If menu had to be pushed up to fit on screen, pull the bubble + reaction pill up too!
+      if (menuY < idealMenuY) {
+        const pullUp = idealMenuY - menuY;
+        targetBubbleTop = Math.max(minBubbleTop, targetBubbleTop - pullUp);
+      }
+
+      const menuX = isRightAligned
+        ? Math.max(sidePad, Math.min(screenW - MENU_W - sidePad, clampedLeft + clampedW - MENU_W))
+        : Math.min(Math.max(sidePad, clampedLeft), screenW - MENU_W - sidePad);
+
+      const pillW = Math.min(316, screenW - sidePad * 2);
+      const rx = isRightAligned
+        ? Math.max(sidePad, Math.min(screenW - pillW - sidePad, clampedLeft + clampedW - pillW))
+        : Math.min(Math.max(sidePad, clampedLeft), screenW - pillW - sidePad);
+      const ry = Math.max(10, targetBubbleTop - REACTION_PILL_H - STACK_GAP);
+
+      return {
+        isRightAligned,
+        bubbleLayout: {
+          origTop: rect.top,
+          targetTop: targetBubbleTop,
+          left: clampedLeft,
+          width: clampedW,
+          height: clampedH,
+        },
+        reactionPos: { x: rx, y: ry },
+        menuPos: { x: menuX, y: menuY },
+      };
+    },
+    []
+  );
+
   const openMenuAt = useCallback(
     (
       posX: number,
@@ -157,53 +231,14 @@ export default function AlaContextMenu() {
       setHoveredId(null);
       setIsFullscreen(isFullscreenActive());
       setMeasuredH(estH);
+      setActualBubbleH(0);
 
       if (type === "message" && rect && rect.width > 0 && rect.height > 0) {
-        const clampedH = Math.min(rect.height, Math.max(120, screenH * 0.42));
-        const clampedW = Math.min(rect.width, screenW - sidePad * 2);
-        const clampedLeft = Math.min(Math.max(sidePad, rect.left), screenW - clampedW - sidePad);
-        const isRightAligned = !!item?.isMe || rect.left + rect.width * 0.5 > screenW * 0.54;
-
-        // Compute ideal vertical stack so reaction pill + highlighted bubble + menu all stay on-screen
-        const topSafe = 24;
-        const bottomSafe = 18;
-        const totalStack = REACTION_PILL_H + STACK_GAP + clampedH + STACK_GAP + estH;
-        let targetBubbleTop = rect.top;
-
-        const minBubbleTop = topSafe + REACTION_PILL_H + STACK_GAP;
-        const maxBubbleTop = screenH - bottomSafe - estH - STACK_GAP - clampedH;
-
-        if (totalStack <= screenH - topSafe - bottomSafe) {
-          targetBubbleTop = Math.min(Math.max(minBubbleTop, rect.top), maxBubbleTop);
-        } else {
-          // Very tall message: prioritize showing reaction pill + bubble top + most of menu
-          targetBubbleTop = Math.max(minBubbleTop, Math.min(rect.top, screenH * 0.28));
-        }
-
-        const menuY = Math.min(
-          Math.max(topSafe, targetBubbleTop + clampedH + STACK_GAP),
-          screenH - bottomSafe - Math.min(estH, screenH - topSafe - bottomSafe)
-        );
-        const menuX = isRightAligned
-          ? Math.max(sidePad, Math.min(screenW - MENU_W - sidePad, clampedLeft + clampedW - MENU_W))
-          : Math.min(Math.max(sidePad, clampedLeft), screenW - MENU_W - sidePad);
-
-        const pillW = Math.min(316, screenW - sidePad * 2);
-        const rx = isRightAligned
-          ? Math.max(sidePad, Math.min(screenW - pillW - sidePad, clampedLeft + clampedW - pillW))
-          : Math.min(Math.max(sidePad, clampedLeft), screenW - pillW - sidePad);
-        const ry = Math.max(12, targetBubbleTop - REACTION_PILL_H - STACK_GAP);
-
-        setAnchorRight(isRightAligned);
-        setBubbleLayout({
-          origTop: rect.top,
-          targetTop: targetBubbleTop,
-          left: clampedLeft,
-          width: clampedW,
-          height: clampedH,
-        });
-        setReactionPos({ x: rx, y: ry });
-        setPos({ x: menuX, y: menuY });
+        const calc = computeMessageStack(rect, item, estH);
+        setAnchorRight(calc.isRightAligned);
+        setBubbleLayout(calc.bubbleLayout);
+        setReactionPos(calc.reactionPos);
+        setPos(calc.menuPos);
       } else {
         setAnchorRight(false);
         setBubbleLayout(null);
@@ -218,8 +253,34 @@ export default function AlaContextMenu() {
       setMounted(true);
       setIsOpen(true);
     },
-    []
+    [computeMessageStack]
   );
+
+  // Reflow vertical stack whenever the REAL rendered bubble height or menu height finishes measuring
+  useEffect(() => {
+    if (!isOpen || menuType !== "message" || !bubbleLayout || !msgData) return;
+    if (actualBubbleH <= 10 && measuredH <= 40) return;
+    const calc = computeMessageStack(
+      {
+        top: bubbleLayout.origTop,
+        left: bubbleLayout.left,
+        width: bubbleLayout.width,
+        height: bubbleLayout.height,
+      },
+      msgData,
+      measuredH,
+      actualBubbleH > 10 ? actualBubbleH : undefined
+    );
+    if (
+      Math.abs(calc.bubbleLayout.targetTop - bubbleLayout.targetTop) > 2 ||
+      Math.abs(calc.menuPos.y - pos.y) > 2 ||
+      Math.abs((calc.reactionPos.y || 0) - (reactionPos?.y || 0)) > 2
+    ) {
+      setBubbleLayout((prev) => (prev ? { ...prev, targetTop: calc.bubbleLayout.targetTop } : prev));
+      setReactionPos(calc.reactionPos);
+      setPos(calc.menuPos);
+    }
+  }, [actualBubbleH, measuredH, isOpen, menuType]);
 
   const closeMenu = useCallback(() => {
     setIsOpen(false);
@@ -656,6 +717,7 @@ export default function AlaContextMenu() {
     if (!isMsgFocus || !bubbleLayout || !msgData) return null;
 
     const isMe = !!msgData.isMe;
+    const screenW = typeof window !== "undefined" ? window.innerWidth : 360;
     const defaultBg = isMe
       ? (theme.id === "pink" ? "#ec4899" : isAmoled ? "#1e293b" : (theme.accent || "#0ea5e9"))
       : (isLight ? "rgba(255,255,255,0.96)" : isAmoled ? "#18181c" : "rgba(38, 40, 48, 0.96)");
@@ -667,31 +729,148 @@ export default function AlaContextMenu() {
     const isAudio = msgData.type === "audio";
     const isFile = msgData.type === "document" || msgData.type === "file";
 
+    const rawText = typeof msgData.text === "string" ? msgData.text : "";
+    const lowerUrl = rawText.split("?")[0].toLowerCase();
+    const isJsonSticker = isMediaSticker && (lowerUrl.endsWith(".json") || rawText.toLowerCase().includes(".json"));
+    const isVideoSticker =
+      isMediaSticker &&
+      (lowerUrl.endsWith(".webm") || lowerUrl.endsWith(".mp4") || rawText.toLowerCase().includes(".webm"));
+    const stickerSize = Math.max(120, Math.min(185, bubbleLayout.width || 165));
+
+    const maxBubbleW = Math.min(screenW - 28, Math.max(bubbleLayout.width, 240));
+    const replyContent = typeof msgData.reply_to_content === "string" ? msgData.reply_to_content : "";
+    const replyLower = replyContent.split("?")[0].toLowerCase();
+    const replyIsUrl = replyContent.startsWith("http");
+    const replyIsJson = replyIsUrl && (replyLower.endsWith(".json") || replyContent.toLowerCase().includes(".json"));
+    const replyIsWebm = replyIsUrl && (replyLower.endsWith(".webm") || replyLower.endsWith(".mp4"));
+
+    const renderReplyPreview = () => {
+      if (!msgData.reply_to_id) return null;
+      return (
+        <View
+          style={{
+            marginBottom: 6,
+            paddingHorizontal: 8,
+            paddingVertical: 5,
+            borderRadius: 10,
+            borderLeftWidth: 3,
+            borderLeftColor: isMe ? "rgba(255,255,255,0.72)" : (theme.accent || "#5865F2"),
+            backgroundColor: isMe
+              ? "rgba(0,0,0,0.18)"
+              : isLight
+                ? "rgba(0,0,0,0.06)"
+                : "rgba(255,255,255,0.08)",
+            minWidth: 110,
+          }}
+        >
+          {msgData.reply_to_sender ? (
+            <Text
+              style={{
+                fontSize: 11.5,
+                fontWeight: "700",
+                fontFamily: "Josefin Sans",
+                color: isMe ? "rgba(255,255,255,0.92)" : (theme.accent || "#6366f1"),
+                marginBottom: 2,
+              }}
+              numberOfLines={1}
+            >
+              {msgData.reply_to_sender}
+            </Text>
+          ) : null}
+          {replyIsUrl ? (
+            replyIsJson ? (
+              <LottieSticker url={replyContent} size={44} />
+            ) : replyIsWebm ? (
+              <video
+                src={replyContent}
+                autoPlay
+                loop
+                muted
+                playsInline
+                style={{ width: 44, height: 44, borderRadius: 6, objectFit: "contain", pointerEvents: "none" }}
+              />
+            ) : (
+              <Image
+                source={{ uri: replyContent }}
+                style={{ width: 44, height: 44, borderRadius: 6 }}
+                resizeMode="cover"
+              />
+            )
+          ) : (
+            <Text
+              style={{
+                fontSize: 12.5,
+                fontFamily: "Josefin Sans",
+                color: isMe ? "rgba(255,255,255,0.82)" : mutedCol,
+              }}
+              numberOfLines={2}
+            >
+              {replyContent || "Message"}
+            </Text>
+          )}
+        </View>
+      );
+    };
+
     return (
       <View
         ref={bubbleRef}
         pointerEvents="none"
         {...({ "data-ala-context-menu": "true" } as any)}
+        onLayout={(e) => {
+          const h = Math.ceil(e.nativeEvent.layout.height);
+          if (h > 10 && Math.abs(h - actualBubbleH) > 2) {
+            setActualBubbleH(h);
+          }
+        }}
         style={[
           styles.bubbleCloneWrap,
           {
             top: bubbleLayout.targetTop,
-            left: bubbleLayout.left,
-            width: bubbleLayout.width,
-            maxHeight: bubbleLayout.height,
+            left: isMe ? undefined : bubbleLayout.left,
+            right: isMe ? Math.max(14, screenW - bubbleLayout.left - bubbleLayout.width) : undefined,
+            maxWidth: maxBubbleW,
             alignItems: isMe ? "flex-end" : "flex-start",
             opacity: 0,
             transformOrigin: isMe ? "right center" : "left center",
           } as any,
         ]}
       >
-        {isMediaSticker && msgData.text ? (
-          <Image
-            source={{ uri: msgData.text }}
-            style={{ width: Math.min(180, bubbleLayout.width), height: Math.min(180, bubbleLayout.height) }}
-            resizeMode="contain"
-          />
-        ) : isImage && msgData.text ? (
+        {isMediaSticker && rawText ? (
+          <View
+            style={{
+              width: stickerSize,
+              height: stickerSize,
+              alignItems: "center",
+              justifyContent: "center",
+              filter: "drop-shadow(0 14px 28px rgba(0,0,0,0.45))",
+            } as any}
+          >
+            {isJsonSticker ? (
+              <LottieSticker url={rawText} size={stickerSize} />
+            ) : isVideoSticker ? (
+              <video
+                src={rawText}
+                autoPlay
+                loop
+                muted
+                playsInline
+                style={{
+                  width: stickerSize,
+                  height: stickerSize,
+                  objectFit: "contain",
+                  pointerEvents: "none",
+                }}
+              />
+            ) : (
+              <Image
+                source={{ uri: rawText }}
+                style={{ width: stickerSize, height: stickerSize }}
+                resizeMode="contain"
+              />
+            )}
+          </View>
+        ) : isImage && rawText ? (
           <View
             style={[
               styles.bubbleCloneBox,
@@ -704,11 +883,12 @@ export default function AlaContextMenu() {
               } as any,
             ]}
           >
+            {renderReplyPreview()}
             <Image
-              source={{ uri: msgData.text }}
+              source={{ uri: rawText }}
               style={{
                 width: Math.max(120, Math.min(280, bubbleLayout.width - 8)),
-                height: Math.max(80, Math.min(240, bubbleLayout.height - 8)),
+                height: Math.max(90, Math.min(240, bubbleLayout.height - 8)),
                 borderRadius: 16,
               }}
               resizeMode="cover"
@@ -724,13 +904,14 @@ export default function AlaContextMenu() {
                 borderTopRightRadius: 18,
                 borderBottomLeftRadius: isMe ? 18 : 6,
                 borderBottomRightRadius: isMe ? 6 : 18,
-                maxWidth: bubbleLayout.width,
+                maxWidth: maxBubbleW,
                 boxShadow: isLight
                   ? "0 16px 42px rgba(0,0,0,0.18), 0 0 0 1px rgba(255,255,255,0.45)"
                   : "0 18px 48px rgba(0,0,0,0.52), 0 0 0 1px rgba(255,255,255,0.16)",
               } as any,
             ]}
           >
+            {renderReplyPreview()}
             {isAudio ? (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 2 }}>
                 <Mic size={16} color={fg} />
@@ -738,13 +919,19 @@ export default function AlaContextMenu() {
                   Voice message
                 </Text>
               </View>
-            ) : isVideo ? (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 2 }}>
-                <Video size={16} color={fg} />
-                <Text style={{ color: fg, fontFamily: "Josefin Sans", fontSize: 14.5 }}>
-                  Video message
-                </Text>
-              </View>
+            ) : isVideo && rawText ? (
+              <video
+                src={rawText}
+                muted
+                playsInline
+                style={{
+                  width: Math.max(140, Math.min(260, bubbleLayout.width)),
+                  maxHeight: 200,
+                  borderRadius: 12,
+                  objectFit: "cover",
+                  pointerEvents: "none",
+                }}
+              />
             ) : isFile ? (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 2 }}>
                 <FileIcon size={16} color={fg} />
@@ -760,9 +947,9 @@ export default function AlaContextMenu() {
                   fontSize: 15,
                   lineHeight: 21,
                 }}
-                numberOfLines={8}
+                numberOfLines={10}
               >
-                {msgData.text || "Message"}
+                {rawText || "Message"}
               </Text>
             )}
             {msgData.time ? (

@@ -5993,34 +5993,49 @@ export default function ChatScreen() {
         />
 
         {pinnedMessage && (
-          <View style={{
-            position: "absolute",
-            top: Platform.OS === "web" ? (isDesktop ? 70 : 80) : (Platform.OS === "ios" ? 104 : 96),
-            left: isDesktop ? 20 : 10,
-            right: isDesktop ? 20 : 10,
-            zIndex: 40,
-            backgroundColor: isAmoled ? "rgba(0,0,0,0.92)" : (showWallpaper ? "rgba(20,20,30,0.85)" : (theme.id === "light" ? "rgba(255,255,255,0.92)" : "rgba(43,45,49,0.88)")),
-            borderRadius: 14,
-            paddingHorizontal: 12,
-            paddingVertical: 8,
-            flexDirection: "row",
-            alignItems: "center",
-            borderWidth: 1,
-            borderColor: isAmoled ? "#222" : "rgba(255,255,255,0.1)",
-          }}>
+          <View
+            {...alaGlassHostProps}
+            style={[
+              {
+                position: "absolute",
+                top: Platform.OS === "web" ? (isDesktop ? 70 : 80) : (Platform.OS === "ios" ? 104 : 96),
+                left: isDesktop ? 20 : 10,
+                right: isDesktop ? 20 : 10,
+                zIndex: 40,
+                borderRadius: 16,
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                flexDirection: "row",
+                alignItems: "center",
+                backgroundColor: isAmoled ? "rgba(12,12,16,0.28)" : (theme.id === "light" ? "rgba(255,255,255,0.22)" : "rgba(22,24,32,0.24)"),
+                borderWidth: 1,
+                borderColor: isAmoled ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.18)",
+              },
+              alaGlassHostStyle,
+            ]}
+          >
+            <AlaGlassLayer {...chatChromeGlass} />
             <TouchableOpacity
-              style={[{ flex: 1, flexDirection: "row", alignItems: "center" }, Platform.OS === "web" && ({ cursor: "pointer" } as any)]}
+              style={[{ flex: 1, flexDirection: "row", alignItems: "center", zIndex: 1 }, Platform.OS === "web" && ({ cursor: "pointer" } as any)]}
               activeOpacity={0.7}
               onPress={() => scrollToAndHighlightMessage(pinnedMessage.id)}
             >
               <Pin size={16} color={theme.accent || "#5865F2"} style={{ marginRight: 8 }} />
               <View style={{ flex: 1 }}>
                 <Text style={{ fontSize: 11, fontWeight: "700", color: theme.accent || "#5865F2", fontFamily: "Josefin Sans" }}>Pinned Message</Text>
-                <Text style={{ fontSize: 13, color: isAmoled ? "#fff" : theme.text, fontFamily: "Josefin Sans" }} numberOfLines={1}>{pinnedMessage.text}</Text>
+                <Text
+                  style={[
+                    { fontSize: 13, color: isAmoled || showWallpaper ? "#fff" : theme.text, fontFamily: "Josefin Sans" },
+                    Platform.OS === "web" && (isAmoled || showWallpaper || theme.id !== "light") ? ({ textShadow: "0 1px 6px rgba(0,0,0,0.4)" } as any) : null,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {pinnedMessage.text}
+                </Text>
               </View>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => handlePinMessage(null)} style={{ padding: 4 }}>
-              <X size={16} color={theme.textMuted} />
+            <TouchableOpacity onPress={() => handlePinMessage(null)} style={{ padding: 4, zIndex: 1 }}>
+              <X size={16} color={isAmoled || showWallpaper ? "rgba(255,255,255,0.8)" : theme.textMuted} />
             </TouchableOpacity>
           </View>
         )}
@@ -6275,29 +6290,41 @@ export default function ChatScreen() {
             })()}
 
             {uploadProgress.active && (
-              <View style={[
-                styles.editingBanner,
-                isAmoled ? { backgroundColor: 'rgba(0,0,0,0.85)', borderColor: '#222' } :
-                showWallpaper ? { backgroundColor: 'rgba(20,20,30,0.65)', borderColor: 'rgba(255,255,255,0.12)' } :
-                theme.id === 'light' ? { backgroundColor: 'rgba(255,255,255,0.88)', borderColor: 'rgba(0,0,0,0.08)' } :
-                theme.id === 'pink' ? { backgroundColor: 'rgba(252,231,243,0.88)', borderColor: 'rgba(131,24,67,0.12)' } :
-                { backgroundColor: 'rgba(43,45,49,0.88)', borderColor: 'rgba(255,255,255,0.08)' },
-                {
-                  flexDirection: "column",
-                  alignItems: "stretch",
-                  paddingVertical: 10,
-                  paddingHorizontal: 14,
-                }
-              ]}>
-                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                  <Text style={{ color: isAmoled ? "#ffffff" : theme.text, fontSize: 13, fontWeight: "600" }}>
+              <View
+                {...alaGlassHostProps}
+                style={[
+                  styles.editingBanner,
+                  {
+                    backgroundColor: isAmoled
+                      ? "rgba(12,12,16,0.24)"
+                      : theme.id === "light"
+                        ? "rgba(255,255,255,0.22)"
+                        : "rgba(22,24,32,0.22)",
+                    borderColor: isAmoled ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.18)",
+                    flexDirection: "column",
+                    alignItems: "stretch",
+                    paddingVertical: 10,
+                    paddingHorizontal: 14,
+                    borderRadius: 18,
+                  },
+                  alaGlassHostStyle,
+                ]}
+              >
+                <AlaGlassLayer {...chatChromeGlass} />
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 6, zIndex: 1 }}>
+                  <Text
+                    style={[
+                      { color: isAmoled || showWallpaper ? "#ffffff" : theme.text, fontSize: 13, fontWeight: "600", fontFamily: "Josefin Sans" },
+                      Platform.OS === "web" && (isAmoled || showWallpaper || theme.id !== "light") ? ({ textShadow: "0 1px 6px rgba(0,0,0,0.45)" } as any) : null,
+                    ]}
+                  >
                     Uploading {uploadProgress.current} of {uploadProgress.total} media...
                   </Text>
-                  <Text style={{ color: theme.accent || "#5865F2", fontSize: 13, fontWeight: "bold" }}>
+                  <Text style={{ color: theme.accent || "#5865F2", fontSize: 13, fontWeight: "bold", fontFamily: "Josefin Sans" }}>
                     {uploadProgress.percent}%
                   </Text>
                 </View>
-                <View style={{ height: 6, width: "100%", backgroundColor: isAmoled ? "#222222" : "rgba(0,0,0,0.15)", borderRadius: 3, overflow: "hidden" }}>
+                <View style={{ height: 6, width: "100%", backgroundColor: isAmoled ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.18)", borderRadius: 3, overflow: "hidden", zIndex: 1 }}>
                   <View style={{ height: "100%", width: `${uploadProgress.percent}%`, backgroundColor: theme.accent || "#5865F2", borderRadius: 3 }} />
                 </View>
               </View>
