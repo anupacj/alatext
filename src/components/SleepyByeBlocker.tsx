@@ -194,30 +194,114 @@ export const SleepyByeBlocker: React.FC<SleepyByeBlockerProps> = ({
     });
   }, [chatId, fadeAnim]);
 
-  // Inject Web keyframes for twilight halo breathing
+  // Inject Web keyframes for Apple Music–style flowing ambient mesh glow
   useEffect(() => {
     if (Platform.OS === "web" && typeof document !== "undefined") {
-      const styleId = "sleepy-twilight-keyframes";
+      const oldStyle = document.getElementById("sleepy-twilight-keyframes");
+      if (oldStyle) oldStyle.remove();
+
+      const styleId = "sleepy-ambient-mesh-keyframes";
       if (!document.getElementById(styleId)) {
         const style = document.createElement("style");
         style.id = styleId;
         style.innerHTML = `
-          @keyframes sleepyHaloPulse {
-            0%   { opacity: 0.45; transform: scale(1); }
-            50%  { opacity: 0.85; transform: scale(1.003); }
-            100% { opacity: 0.45; transform: scale(1); }
+          @keyframes sleepyOrbDrift1 {
+            0%   { transform: translate3d(-12%, -10%, 0) scale(1); opacity: 0.72; }
+            33%  { transform: translate3d(18%, 14%, 0) scale(1.18); opacity: 0.92; }
+            66%  { transform: translate3d(-6%, 22%, 0) scale(0.96); opacity: 0.68; }
+            100% { transform: translate3d(-12%, -10%, 0) scale(1); opacity: 0.72; }
           }
-          .sleepy-halo {
+          @keyframes sleepyOrbDrift2 {
+            0%   { transform: translate3d(16%, -6%, 0) scale(1.08); opacity: 0.65; }
+            35%  { transform: translate3d(-18%, 8%, 0) scale(0.94); opacity: 0.88; }
+            70%  { transform: translate3d(6%, -16%, 0) scale(1.22); opacity: 0.76; }
+            100% { transform: translate3d(16%, -6%, 0) scale(1.08); opacity: 0.65; }
+          }
+          @keyframes sleepyOrbDrift3 {
+            0%   { transform: translate3d(0%, 20%, 0) scale(1.12); opacity: 0.7; }
+            40%  { transform: translate3d(-20%, -8%, 0) scale(1.26); opacity: 0.9; }
+            75%  { transform: translate3d(16%, 10%, 0) scale(0.98); opacity: 0.62; }
+            100% { transform: translate3d(0%, 20%, 0) scale(1.12); opacity: 0.7; }
+          }
+          @keyframes sleepyOrbDrift4 {
+            0%   { transform: translate3d(8%, 10%, 0) scale(0.92); opacity: 0.42; }
+            50%  { transform: translate3d(-10%, -12%, 0) scale(1.16); opacity: 0.68; }
+            100% { transform: translate3d(8%, 10%, 0) scale(0.92); opacity: 0.42; }
+          }
+          @keyframes sleepyOrbDrift5 {
+            0%   { transform: translate3d(-14%, 14%, 0) scale(1.05); opacity: 0.55; }
+            45%  { transform: translate3d(14%, -14%, 0) scale(1.2); opacity: 0.82; }
+            100% { transform: translate3d(-14%, 14%, 0) scale(1.05); opacity: 0.55; }
+          }
+          .sleepy-ambient-bg {
+            position: absolute;
+            inset: 0;
+            overflow: hidden;
+            pointer-events: none;
+            contain: strict;
+            background:
+              radial-gradient(ellipse at 50% 50%, rgba(52, 26, 86, 0.55) 0%, rgba(16, 10, 28, 0.92) 65%, #07070a 100%);
+          }
+          .sleepy-orb {
+            position: absolute;
+            border-radius: 50%;
+            pointer-events: none;
+            mix-blend-mode: screen;
+            will-change: transform, opacity;
+            backface-visibility: hidden;
+          }
+          .sleepy-orb-1 {
+            width: 82vmax;
+            height: 82vmax;
+            top: -16vmax;
+            left: -12vmax;
+            background: radial-gradient(circle, rgba(106, 64, 201, 0.58) 0%, rgba(106, 64, 201, 0.28) 32%, rgba(106, 64, 201, 0.08) 58%, transparent 74%);
+            animation: sleepyOrbDrift1 19s ease-in-out infinite;
+          }
+          .sleepy-orb-2 {
+            width: 78vmax;
+            height: 78vmax;
+            top: -10vmax;
+            right: -14vmax;
+            background: radial-gradient(circle, rgba(201, 65, 143, 0.50) 0%, rgba(201, 65, 143, 0.24) 34%, rgba(201, 65, 143, 0.06) 60%, transparent 76%);
+            animation: sleepyOrbDrift2 23s ease-in-out infinite;
+          }
+          .sleepy-orb-3 {
+            width: 90vmax;
+            height: 90vmax;
+            bottom: -24vmax;
+            left: 5%;
+            background: radial-gradient(circle, rgba(75, 44, 168, 0.62) 0%, rgba(75, 44, 168, 0.30) 34%, rgba(75, 44, 168, 0.08) 58%, transparent 74%);
+            animation: sleepyOrbDrift3 27s ease-in-out infinite;
+          }
+          .sleepy-orb-4 {
+            width: 66vmax;
+            height: 66vmax;
+            top: 50%;
+            left: 50%;
+            margin-top: -33vmax;
+            margin-left: -33vmax;
+            background: radial-gradient(circle, rgba(224, 122, 160, 0.44) 0%, rgba(224, 122, 160, 0.20) 32%, rgba(224, 122, 160, 0.05) 56%, transparent 72%);
+            animation: sleepyOrbDrift4 21s ease-in-out infinite;
+          }
+          .sleepy-orb-5 {
+            width: 76vmax;
+            height: 76vmax;
+            bottom: -18vmax;
+            right: -12vmax;
+            background: radial-gradient(circle, rgba(126, 80, 224, 0.52) 0%, rgba(126, 80, 224, 0.22) 35%, rgba(126, 80, 224, 0.06) 60%, transparent 76%);
+            animation: sleepyOrbDrift5 31s ease-in-out infinite;
+          }
+          .sleepy-ambient-vignette {
             position: absolute;
             inset: 0;
             pointer-events: none;
-            box-shadow:
-              inset 32px 32px 85px -15px #6A40C9,
-              inset -32px 32px 85px -15px #C9418F,
-              inset 32px -32px 85px -15px #4B2CA8,
-              inset -32px -32px 85px -15px #E07AA0,
-              inset 0 0 50px -5px #7E50E0;
-            animation: sleepyHaloPulse 6s ease-in-out infinite;
+            background: radial-gradient(ellipse at 50% 50%, rgba(7, 7, 10, 0.0) 18%, rgba(7, 7, 10, 0.28) 68%, rgba(7, 7, 10, 0.68) 100%);
+          }
+          @media (prefers-reduced-motion: reduce) {
+            .sleepy-orb {
+              animation: none !important;
+            }
           }
         `;
         document.head.appendChild(style);
@@ -250,24 +334,25 @@ export const SleepyByeBlocker: React.FC<SleepyByeBlockerProps> = ({
         },
       ]}
     >
-      {/* Soft starlight radial ambient aura */}
-      <View
-        pointerEvents="none"
-        style={[
-          StyleSheet.absoluteFill,
-          {
-            // @ts-ignore Web gradient
-            background:
-              Platform.OS === "web"
-                ? "radial-gradient(ellipse at 50% 50%, rgba(85, 45, 125, 0.32) 0%, rgba(35, 15, 60, 0.20) 45%, rgba(7, 7, 10, 0.95) 75%, #07070a 100%)"
-                : undefined,
-            backgroundColor: Platform.OS !== "web" ? "rgba(12, 10, 20, 0.95)" : undefined,
-          } as any,
-        ]}
-      />
-
-      {/* Screen edge twilight glow */}
-      {Platform.OS === "web" && <div className="sleepy-halo" />}
+      {/* Apple Music–style flowing ambient twilight glow */}
+      {Platform.OS === "web" ? (
+        <div className="sleepy-ambient-bg" aria-hidden="true">
+          <div className="sleepy-orb sleepy-orb-1" />
+          <div className="sleepy-orb sleepy-orb-2" />
+          <div className="sleepy-orb sleepy-orb-3" />
+          <div className="sleepy-orb sleepy-orb-4" />
+          <div className="sleepy-orb sleepy-orb-5" />
+          <div className="sleepy-ambient-vignette" />
+        </div>
+      ) : (
+        <View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            { backgroundColor: "rgba(18, 12, 34, 0.96)" },
+          ]}
+        />
+      )}
 
       {/* Optical Center Container */}
       <View style={[styles.quoteWrapper, { maxWidth: isMobile ? "88%" : 640, width: "100%", paddingHorizontal: isMobile ? 16 : 28 }]}>
