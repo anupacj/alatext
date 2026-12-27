@@ -50,17 +50,21 @@ const isChromiumEngine = (() => {
   return !isWebKitOnly && !isFirefox && /Chrom(e|ium)|Edg|OPR|SamsungBrowser/i.test(ua);
 })();
 
+const isTouchDevice = (() => {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return !window.matchMedia('(hover: hover)').matches;
+})();
+
 type GlassGeom = {
   w: number;
   h: number;
   r: number;
   dispUrl: string;
-  maskUrl: string;
   scale: number;
 };
 
-const mapCache = new Map<string, { dispUrl: string; maskUrl: string; scale: number }>();
-const MAX_CACHE = 64;
+const mapCache = new Map<string, { dispUrl: string; scale: number }>();
+const MAX_CACHE = 48;
 
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
@@ -88,16 +92,17 @@ function getDisplacementMaps(
   const cached = mapCache.get(key);
   if (cached) return cached;
 
-  const maskSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${rw}" height="${rh}"><rect x="0" y="0" width="${rw}" height="${rh}" rx="${r}" ry="${r}" fill="#fff"/></svg>`;
-  const maskUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(maskSvg)}`;
-
+  // Generate displacement map at 0.5x resolution (4x less memory & GPU bandwidth;
+  // bilinear filtering produces smooth curved normals indistinguishable from 1x).
+  const mw = Math.max(12, Math.round(rw * 0.5));
+  const mh = Math.max(12, Math.round(rh * 0.5));
   const canvas = document.createElement('canvas');
-  canvas.width = rw;
-  canvas.height = rh;
+  canvas.width = mw;
+  canvas.height = mh;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return { dispUrl: '', maskUrl, scale: 0 };
+  if (!ctx) return { dispUrl: '', scale: 0 };
 
-  const img = ctx.createImageData(rw, rh);
+  const img = ctx.createImageData(mw, mh);
   const data = img.data;
 
   const halfW = rw * 0.5;
@@ -107,7 +112,7 @@ function getDisplacementMaps(
 
   // Convex squircle height profile with Snell's Law refraction (IOR 1.0 -> 1.54 thick glass).
   const n2 = 1.54;
-  const samples = 128;
+  const samples = 64;
   const profile = new Float32Array(samples + 1);
   let maxDisp = 0;
 
@@ -121,24 +126,22 @@ function getDisplacementMaps(
     const slope = Math.min(10, u3 * Math.pow(base, -0.75));
     const incident = Math.atan(slope);
     const refracted = Math.asin(clamp(Math.sin(incident) / n2, -0.999, 0.999));
-    // Smooth ramp near rim edge to avoid harsh pixel aliasing, fading to 0 at flat center.
     const edgeSmooth = Math.min(1, t * 5.5);
     const raw = Math.tan(incident - refracted) * (height * bezel * 0.7 + 3.2) * edgeSmooth;
     profile[i] = raw;
     if (raw > maxDisp) maxDisp = raw;
   }
 
-  // Allow strong, unmistakable liquid lens distortion up to 72px when refraction is dialed high.
   const scale = refraction <= 0.01 ? 0 : Math.min(72, maxDisp * 2.6 * clamp(refraction, 0, 3));
 
-  for (let y = 0; y < rh; y++) {
-    const py = y + 0.5 - halfH;
+  for (let y = 0; y < mh; y++) {
+    const py = ((y + 0.5) / mh) * rh - halfH;
     const qy = Math.abs(py) - innerH;
     const oy = qy > 0 ? qy : 0;
     const sy = py < 0 ? -1 : 1;
 
-    for (let x = 0; x < rw; x++) {
-      const px = x + 0.5 - halfW;
+    for (let x = 0; x < mw; x++) {
+      const px = ((x + 0.5) / mw) * rw - halfW;
       const qx = Math.abs(px) - innerW;
       const ox = qx > 0 ? qx : 0;
       const sx = px < 0 ? -1 : 1;
@@ -148,7 +151,7 @@ function getDisplacementMaps(
       const sdf = outDist + (insideMax < 0 ? insideMax : 0) - r;
       const distIn = -sdf;
 
-      const idx = (y * rw + x) * 4;
+      const idx = (y * mw + x) * 4;
       if (distIn <= 0 || distIn >= bezel || maxDisp <= 0.0001 || scale === 0) {
         data[idx] = 128;
         data[idx + 1] = 128;
@@ -182,7 +185,7 @@ function getDisplacementMaps(
   }
 
   ctx.putImageData(img, 0, 0);
-  const result = { dispUrl: canvas.toDataURL('image/png'), maskUrl, scale };
+  const result = { dispUrl: canvas.toDataURL('image/png'), scale };
 
   if (mapCache.size >= MAX_CACHE) {
     const firstKey = mapCache.keys().next().value;
@@ -425,12 +428,12 @@ export function AlaGlassLayer({
       lastThick = effectiveThickness;
       lastRefr = refraction;
 
-      const { dispUrl, maskUrl, scale } = getDisplacementMaps(nw, nh, nr, effectiveThickness, refraction);
+      const { dispUrl, scale } = getDisplacementMaps(nw, nh, nr, effectiveThickness, refraction);
       if (!dispUrl) {
         host.style.setProperty('--lg-backdrop', fallbackBackdrop);
         return;
       }
-      setGeom({ w: nw, h: nh, r: nr, dispUrl, maskUrl, scale });
+      setGeom({ w: nw, h: nh, r: nr, dispUrl, scale });
       host.style.setProperty('--lg-backdrop', `url(#${filterId})`);
     };
 
@@ -438,6 +441,10 @@ export function AlaGlassLayer({
 
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
     ro?.observe(host);
+
+    if (isTouchDevice) {
+      return () => ro?.disconnect();
+    }
 
     const onMove = (e: PointerEvent) => {
       const rect = host.getBoundingClientRect();
@@ -479,7 +486,9 @@ export function AlaGlassLayer({
 
   const scaleG = geom?.scale ?? 0;
   const useDisp = scaleG > 0.25 && !!geom?.dispUrl;
-  const usePrism = useDisp && dispersion >= 0.02;
+  // On touch devices, keep the fast single-pass GPU refraction unless the user explicitly
+  // cranks Prism/Dispersion past 35% (cuts SVG filter passes ~4x on mobile GPUs).
+  const usePrism = useDisp && (isTouchDevice ? dispersion > 0.35 : dispersion >= 0.04);
   const split = dispersion * 0.72;
   const scaleR = +(scaleG * (1 + split)).toFixed(2);
   const scaleB = +(scaleG * Math.max(0.15, 1 - split)).toFixed(2);
@@ -598,22 +607,7 @@ export function AlaGlassLayer({
                     result="refracted"
                   />
                 ) : null}
-                <feColorMatrix in={postDisp} type="saturate" values={String(effectiveSat)} result="sat" />
-                <feComponentTransfer in="sat" result="graded">
-                  <feFuncR type="linear" slope="1.05" />
-                  <feFuncG type="linear" slope="1.05" />
-                  <feFuncB type="linear" slope="1.05" />
-                </feComponentTransfer>
-                <feImage
-                  href={geom.maskUrl}
-                  x="0"
-                  y="0"
-                  width={geom.w}
-                  height={geom.h}
-                  preserveAspectRatio="none"
-                  result="capsuleMask"
-                />
-                <feComposite in="graded" in2="capsuleMask" operator="in" />
+                <feColorMatrix in={postDisp} type="saturate" values={String(effectiveSat)} />
               </filter>
             </defs>
           </svg>

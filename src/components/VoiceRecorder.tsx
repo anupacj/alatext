@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { View, Text, TouchableOpacity, StyleSheet, Platform, ActivityIndicator } from "react-native";
-import { Mic, Trash2, Send, Square } from "lucide-react-native";
+import { Trash2, Send } from "lucide-react-native";
 import { useTheme } from "../context/ThemeContext";
 
 interface VoiceRecorderProps {
@@ -8,24 +8,51 @@ interface VoiceRecorderProps {
   onCancel: () => void;
 }
 
+const MIME_CANDIDATES = [
+  "audio/webm;codecs=opus",
+  "audio/webm",
+  "audio/ogg;codecs=opus",
+  "audio/ogg",
+  "audio/mp4",
+];
+
+function pickSupportedMimeType(): string | undefined {
+  if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
+    return undefined;
+  }
+  return MIME_CANDIDATES.find((candidate) => {
+    try {
+      return MediaRecorder.isTypeSupported(candidate);
+    } catch {
+      return false;
+    }
+  });
+}
+
 export default function VoiceRecorder({ onSendAudio, onCancel }: VoiceRecorderProps) {
   const { theme } = useTheme();
   const [seconds, setSeconds] = useState(0);
-  const [isRecording, setIsRecording] = useState(false);
   const [sending, setSending] = useState(false);
 
-  const mediaRecorderRef = useRef<any>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<any>(null);
+  const mimeTypeRef = useRef<string>("audio/webm");
 
   useEffect(() => {
     startRecording();
     return () => {
       stopTimer();
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      const rec = mediaRecorderRef.current;
+      if (rec) {
+        rec.onstop = null;
+        rec.ondataavailable = null;
         try {
-          mediaRecorderRef.current.stop();
-        } catch (e) {}
+          if (rec.state !== "inactive") rec.stop();
+        } catch {}
+        try {
+          rec.stream?.getTracks?.().forEach((track) => track.stop());
+        } catch {}
       }
     };
   }, []);
@@ -45,31 +72,38 @@ export default function VoiceRecorder({ onSendAudio, onCancel }: VoiceRecorderPr
   };
 
   const startRecording = async () => {
-    if (Platform.OS === "web" && typeof navigator !== "undefined" && navigator.mediaDevices) {
+    if (Platform.OS === "web" && typeof navigator !== "undefined" && navigator.mediaDevices?.getUserMedia) {
+      if (typeof MediaRecorder === "undefined") {
+        alert("Voice recording is not supported in this browser.");
+        onCancel();
+        return;
+      }
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-          ? "audio/webm;codecs=opus"
-          : MediaRecorder.isTypeSupported("audio/webm")
-          ? "audio/webm"
-          : "audio/mp4";
+        const chosenMime = pickSupportedMimeType();
+        const recorder = chosenMime
+          ? new MediaRecorder(stream, { mimeType: chosenMime })
+          : new MediaRecorder(stream);
 
-        const recorder = new MediaRecorder(stream, { mimeType });
+        mimeTypeRef.current = recorder.mimeType || chosenMime || "audio/webm";
         mediaRecorderRef.current = recorder;
         audioChunksRef.current = [];
 
         recorder.ondataavailable = (event) => {
-          if (event.data.size > 0) {
+          if (event.data && event.data.size > 0) {
             audioChunksRef.current.push(event.data);
           }
         };
 
-        recorder.start(100);
-        setIsRecording(true);
+        recorder.start(250);
         startTimer();
-      } catch (err) {
+      } catch (err: any) {
         console.error("Microphone access denied or unsupported:", err);
-        alert("Microphone permission denied! Please allow microphone access in your browser to record voice notes.");
+        alert(
+          err?.name === "NotAllowedError"
+            ? "Microphone permission denied! Please allow microphone access in your browser to record voice notes."
+            : `Could not start voice recording: ${err?.message || "unknown error"}`
+        );
         onCancel();
       }
     } else {
@@ -79,46 +113,64 @@ export default function VoiceRecorder({ onSendAudio, onCancel }: VoiceRecorderPr
   };
 
   const handleFinishAndSend = () => {
-    if (!mediaRecorderRef.current || sending) return;
+    const recorder = mediaRecorderRef.current;
+    if (!recorder || sending) return;
     setSending(true);
     stopTimer();
 
-    const recorder = mediaRecorderRef.current;
-    const mimeType = recorder.mimeType || "audio/webm";
+    const finalMime = recorder.mimeType || mimeTypeRef.current || "audio/webm";
 
-    recorder.onstop = async () => {
-      const audioBlob = new Blob(audioChunksRef.current, { type: mimeType });
-      // Stop all tracks to release mic icon in browser
-      if (recorder.stream) {
-        recorder.stream.getTracks().forEach((track: any) => track.stop());
+    const finalize = async () => {
+      const audioBlob = new Blob(audioChunksRef.current, { type: finalMime });
+      try {
+        recorder.stream?.getTracks?.().forEach((track) => track.stop());
+      } catch {}
+      if (audioBlob.size === 0) {
+        console.error("Voice recording produced an empty audio blob.");
+        setSending(false);
+        alert("Voice message was empty. Please try recording again.");
+        onCancel();
+        return;
       }
       try {
-        await onSendAudio(audioBlob, mimeType);
-      } catch (e) {
-        console.error(e);
+        await onSendAudio(audioBlob, finalMime);
+      } catch (e: any) {
+        console.error("Failed sending voice message:", e);
       } finally {
         setSending(false);
       }
     };
 
+    if (recorder.state === "inactive") {
+      finalize();
+      return;
+    }
+
+    recorder.onstop = finalize;
     try {
-      if (recorder.state === "recording") {
-        recorder.requestData();
-      }
-    } catch (e) {}
-    recorder.stop();
+      // Do NOT call requestData() right before stop(); stop() flushes buffered data reliably
+      // across Chrome Android & Safari before firing onstop.
+      recorder.stop();
+    } catch (e) {
+      console.error("MediaRecorder.stop failed:", e);
+      finalize();
+    }
   };
 
   const handleDiscard = () => {
     stopTimer();
-    if (mediaRecorderRef.current) {
+    const rec = mediaRecorderRef.current;
+    if (rec) {
+      rec.onstop = null;
+      rec.ondataavailable = null;
       try {
-        if (mediaRecorderRef.current.stream) {
-          mediaRecorderRef.current.stream.getTracks().forEach((track: any) => track.stop());
-        }
-        mediaRecorderRef.current.stop();
-      } catch (e) {}
+        if (rec.state !== "inactive") rec.stop();
+      } catch {}
+      try {
+        rec.stream?.getTracks?.().forEach((track) => track.stop());
+      } catch {}
     }
+    audioChunksRef.current = [];
     onCancel();
   };
 
@@ -140,7 +192,7 @@ export default function VoiceRecorder({ onSendAudio, onCancel }: VoiceRecorderPr
       </View>
 
       <TouchableOpacity
-        style={[styles.sendBtn, { backgroundColor: theme.accent }]}
+        style={[styles.sendBtn, { backgroundColor: theme.accent, opacity: sending || seconds < 1 ? 0.55 : 1 }]}
         onPress={handleFinishAndSend}
         disabled={sending || seconds < 1}
       >

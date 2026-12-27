@@ -271,8 +271,9 @@ export default function AlaGlassMorphMenu({
           },
           Platform.OS === "web"
             ? ({
-                backdropFilter: "blur(32px) saturate(190%) brightness(1.06)",
-                WebkitBackdropFilter: "blur(32px) saturate(190%) brightness(1.06)",
+                backdropFilter: "blur(20px) saturate(180%) brightness(1.04)",
+                WebkitBackdropFilter: "blur(20px) saturate(180%) brightness(1.04)",
+                contain: "layout paint",
                 boxShadow: isDark
                   ? "0 24px 60px rgba(0,0,0,0.52), 0 4px 16px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.16), inset 0 -1px 0 rgba(255,255,255,0.03)"
                   : "0 20px 50px rgba(0,0,0,0.18), inset 0 1px 0 rgba(255,255,255,0.8)",

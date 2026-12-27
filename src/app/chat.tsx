@@ -227,7 +227,7 @@ export default function ChatScreen() {
   const { theme } = useTheme();
   const isAmoled = theme.id === "black";
   const styles = React.useMemo(() => createStyles(isAmoled, theme, isDesktop), [isAmoled, theme, isDesktop]);
-  const { id, name, avatar, isGroup: isGroupParam } = useLocalSearchParams();
+  const { id, name, avatar, isGroup: isGroupParam, jumpToMsgId } = useLocalSearchParams();
   const { user } = useAuth();
   const router = useRouter();
 
@@ -326,6 +326,7 @@ export default function ChatScreen() {
   const typingBannerWidth = useSharedValue(0);
   const typingBannerHeightAnim = useSharedValue(0);
   const GHOST_MAX_HEIGHT = 160;
+  const LIST_LIFT_BUFFER = 260;
   const PILL_CORNER_RADIUS = 23;
 
   useEffect(() => {
@@ -1056,6 +1057,7 @@ export default function ChatScreen() {
   const [currentMatchIdx, setCurrentMatchIdx] = useState(0);
   const [isSearchingDb, setIsSearchingDb] = useState(false);
   const searchDebounceTimer = useRef<any>(null);
+  const searchReqIdRef = useRef(0);
   const pendingScrollTargetRef = useRef<string | null>(null);
   const searchHeaderAnim = useRef(new RNAnimated.Value(0)).current;
   const searchInputRef = useRef<TextInput>(null);
@@ -1973,7 +1975,7 @@ export default function ChatScreen() {
       try {
         const { data: targetMsg } = await supabase
           .from("messages")
-          .select("id, created_at")
+          .select("id, content, type, created_at, sender_id, reply_to_id, reply_to_content, reply_to_sender, custom_font, profiles(username, avatar_url)")
           .eq("id", targetMsgId)
           .single();
 
@@ -1982,7 +1984,7 @@ export default function ChatScreen() {
           const oldestTime = oldest ? oldest.created_at : new Date().toISOString();
 
           // Fetch all gap messages between current oldest loaded message and target message
-          const { data: gapMessages, error: gapErr } = await supabase
+          const { data: gapMessages } = await supabase
             .from("messages")
             .select("id, content, type, created_at, sender_id, reply_to_id, reply_to_content, reply_to_sender, custom_font, profiles(username, avatar_url)")
             .eq("chat_id", id)
@@ -2001,14 +2003,21 @@ export default function ChatScreen() {
             .order("created_at", { ascending: false })
             .limit(15);
 
-          const allFetched = [...(gapMessages || []), ...(extraOlder || [])];
+          // Always include targetMsg itself in case timestamp precision differs
+          const rawCombined = [...(gapMessages || []), targetMsg, ...(extraOlder || [])];
+          const seenIds = new Set<string>();
+          const allFetched = rawCombined.filter((r: any) => {
+            if (!r?.id || seenIds.has(r.id)) return false;
+            seenIds.add(r.id);
+            return true;
+          });
           if (allFetched.length > 0) {
             const formatted = allFetched.map(formatMsg);
             pendingScrollTargetRef.current = targetMsgId;
             setMessages(prev => {
               const existingIds = new Set(prev.map(m => m.id));
               const additions = formatted.filter(m => !existingIds.has(m.id));
-              return [...prev, ...additions];
+              return [...prev, ...additions].sort((a, b) => (b.created_at_ts || 0) - (a.created_at_ts || 0));
             });
           }
         }
@@ -2044,9 +2053,21 @@ export default function ChatScreen() {
     }
   }, [messages, id, formatMsg]);
 
+  // Jump straight to a message when opened from sitewide home search
+  const handledJumpIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const target = typeof jumpToMsgId === "string" ? jumpToMsgId : Array.isArray(jumpToMsgId) ? jumpToMsgId[0] : "";
+    if (!target || handledJumpIdRef.current === target || messages.length === 0) return;
+    handledJumpIdRef.current = target;
+    setTimeout(() => {
+      scrollToAndHighlightMessage(target);
+    }, 180);
+  }, [jumpToMsgId, messages.length, scrollToAndHighlightMessage]);
+
   const handleSearchChange = useCallback((text: string) => {
     setSearchQuery(text);
     const q = text.trim().toLowerCase();
+    const reqId = ++searchReqIdRef.current;
 
     if (searchDebounceTimer.current) {
       clearTimeout(searchDebounceTimer.current);
@@ -2071,24 +2092,34 @@ export default function ChatScreen() {
       scrollToAndHighlightMessage(local[0].id);
     }
 
-    // 2. Query Supabase database across the entire conversation history
+    if (!id) {
+      setIsSearchingDb(false);
+      return;
+    }
+
+    // 2. Query Supabase database across the ENTIRE conversation history
+    const safeQ = q.replace(/[\\%_]/g, "\\$&");
     setIsSearchingDb(true);
     searchDebounceTimer.current = setTimeout(async () => {
-      if (!id) {
-        setIsSearchingDb(false);
-        return;
-      }
       try {
         const { data, error } = await supabase
           .from("messages")
           .select("id, content, created_at, type")
           .eq("chat_id", id)
-          .ilike("content", `%${q}%`)
+          .ilike("content", `%${safeQ}%`)
           .neq("type", "deleted")
           .neq("type", "alert")
-          .order("created_at", { ascending: false });
+          .order("created_at", { ascending: false })
+          .limit(200);
 
-        if (!error && data) {
+        if (reqId !== searchReqIdRef.current) return;
+
+        if (error) {
+          console.warn("Search query failed:", error.message);
+          return;
+        }
+
+        if (data) {
           const dbMatches = data
             .filter((d: any) => d.type !== "system" && d.content)
             .map((d: any) => ({
@@ -2114,9 +2145,11 @@ export default function ChatScreen() {
       } catch (err) {
         console.warn("Search query error:", err);
       } finally {
-        setIsSearchingDb(false);
+        if (reqId === searchReqIdRef.current) {
+          setIsSearchingDb(false);
+        }
       }
-    }, 250);
+    }, 220);
   }, [messages, id, scrollToAndHighlightMessage]);
 
   const handleNextMatch = useCallback(() => {
@@ -4504,9 +4537,12 @@ export default function ChatScreen() {
     if (!id || !user) return;
     setIsRecordingVoice(false);
 
-    const localAudioUrl = Platform.OS === "web" ? URL.createObjectURL(blob) : "";
+    const cleanMime = (mimeType || blob.type || "audio/webm").split(";")[0].trim() || "audio/webm";
+    const typedBlob = blob.type === cleanMime ? blob : new Blob([blob], { type: cleanMime });
+    const localAudioUrl = Platform.OS === "web" ? URL.createObjectURL(typedBlob) : "";
     const tempId = `temp-${Date.now()}`;
     const curReply = replyingTo;
+    const validReplyId = curReply?.id && !String(curReply.id).startsWith("temp-") ? curReply.id : null;
     setReplyingTo(null);
 
     const tempMsg: Message = {
@@ -4522,7 +4558,7 @@ export default function ChatScreen() {
       isMe: true,
       status: "sending",
       client_id: tempId,
-      reply_to_id: curReply?.id || null,
+      reply_to_id: validReplyId,
       reply_to_content: curReply?.text || null,
       reply_to_sender: curReply?.sender || null,
     };
@@ -4530,46 +4566,37 @@ export default function ChatScreen() {
     setMessages(prev => [tempMsg, ...prev]);
 
     try {
-      const reader = new FileReader();
-      reader.onloadend = async () => {
-        try {
-          const resultStr = reader.result as string;
-          const cleanBase64 = resultStr.includes(",") ? resultStr.split(",")[1] : resultStr;
-          const publicUrl = await uploadAudioToR2(id as string, cleanBase64, mimeType);
-          
-          const { data, error } = await supabase.from("messages").insert({
-            chat_id: id,
-            sender_id: user.id,
-            content: publicUrl,
-            type: "audio",
-            reply_to_id: curReply?.id || null,
-            reply_to_content: curReply?.text || null,
-            reply_to_sender: curReply?.sender || null,
-          }).select("id, created_at").single();
+      const publicUrl = await uploadBlobToR2(`voice-messages/${id}-${Date.now()}`, typedBlob);
 
-          if (error) {
-            console.error("Voice insert failed:", error);
-            setMessages(prev => prev.map(m => m.id === tempId ? { ...m, status: "failed" } : m));
-          } else if (data) {
-            const serverTs = data.created_at ? new Date(data.created_at).getTime() : NaN;
-            setMessages(prev => prev.map(m => m.id === tempId ? {
-              ...m,
-              id: data.id,
-              client_id: tempId,
-              text: publicUrl,
-              status: "sent",
-              ...(data.created_at && !isNaN(serverTs) ? { created_at: data.created_at, created_at_ts: serverTs } : {}),
-            } : m));
-          }
-        } catch (err: any) {
-          console.error("Voice upload error:", err);
-          setMessages(prev => prev.map(m => m.id === tempId ? { ...m, status: "failed" } : m));
-        }
-      };
-      reader.readAsDataURL(blob);
-    } catch (e: any) {
-      console.error("FileReader error:", e);
+      const { data, error } = await supabase.from("messages").insert({
+        chat_id: id,
+        sender_id: user.id,
+        content: publicUrl,
+        type: "audio",
+        reply_to_id: validReplyId,
+        reply_to_content: curReply?.text || null,
+        reply_to_sender: curReply?.sender || null,
+      }).select("id, created_at").single();
+
+      if (error) {
+        console.error("Voice insert failed:", error);
+        setMessages(prev => prev.map(m => m.id === tempId ? { ...m, status: "failed" } : m));
+        if (Platform.OS === "web") alert(`Voice message failed to save: ${error.message}`);
+      } else if (data) {
+        const serverTs = data.created_at ? new Date(data.created_at).getTime() : NaN;
+        setMessages(prev => prev.map(m => m.id === tempId ? {
+          ...m,
+          id: data.id,
+          client_id: tempId,
+          text: publicUrl,
+          status: "sent",
+          ...(data.created_at && !isNaN(serverTs) ? { created_at: data.created_at, created_at_ts: serverTs } : {}),
+        } : m));
+      }
+    } catch (err: any) {
+      console.error("Voice upload error:", err);
       setMessages(prev => prev.map(m => m.id === tempId ? { ...m, status: "failed" } : m));
+      if (Platform.OS === "web") alert(`Voice message could not be sent: ${err?.message || "upload failed"}`);
     }
   }, [id, user, replyingTo]);
 
@@ -5900,7 +5927,7 @@ export default function ChatScreen() {
             </Text>
           </View>
         ) : (
-          <Animated.View style={[{ flex: 1 }, typingListAnimatedStyle]}>
+          <Animated.View style={[{ flex: 1, marginBottom: -LIST_LIFT_BUFFER }, typingListAnimatedStyle]}>
           <FlatList
             ref={flatListRef}
             data={messages}
@@ -5925,11 +5952,14 @@ export default function ChatScreen() {
             style={[{ flex: 1 }, Platform.OS === 'web' && ({ overscrollBehaviorY: 'contain' } as any)]}
             contentContainerStyle={[
               styles.listContainer,
+              isDesktop && {
+                paddingTop: (Platform.OS === "web" ? 74 : 98) + LIST_LIFT_BUFFER,
+              },
               !isDesktop && {
-                paddingTop: (Platform.OS === "web" ? (isKeyboardOpen ? 66 : 82) : 98) + (notchConfig.topOffset || 0) + (notchConfig.mode === "floating_breathe" ? 16 : 0) + (Platform.OS === "web" ? 0 : nativeKbBottom),
+                paddingTop: (Platform.OS === "web" ? (isKeyboardOpen ? 66 : 82) : 98) + (notchConfig.topOffset || 0) + (notchConfig.mode === "floating_breathe" ? 16 : 0) + (Platform.OS === "web" ? 0 : nativeKbBottom) + LIST_LIFT_BUFFER,
               },
               isGlassKeyboardOpen && !isDesktop && {
-                paddingTop: (Platform.OS === "web" ? (isDesktop ? 74 : 82) : 98) + 290,
+                paddingTop: (Platform.OS === "web" ? (isDesktop ? 74 : 82) : 98) + 290 + LIST_LIFT_BUFFER,
               },
             ]}
             showsVerticalScrollIndicator={false}

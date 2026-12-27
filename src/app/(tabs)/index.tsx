@@ -93,6 +93,8 @@ export default function Home() {
   const [webTab, setWebTab] = useState<"chats" | "calls" | "updates">("chats");
   const [pinnedChatIds, setPinnedChatIds] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
+  const [globalMsgMatches, setGlobalMsgMatches] = useState<Array<{ id: string; chat_id: string; content: string; created_at: string; type?: string }>>([]);
+  const [isSearchingMessages, setIsSearchingMessages] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [themeModalOpen, setThemeModalOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
@@ -640,6 +642,59 @@ export default function Home() {
     });
   }, [displayedChats, searchQuery, pinnedChatIds]);
 
+  // Sitewide message history search across all conversations in Supabase
+  useEffect(() => {
+    const rawQ = searchQuery.trim();
+    if (rawQ.length < 2) {
+      setGlobalMsgMatches([]);
+      setIsSearchingMessages(false);
+      return;
+    }
+    const chatIds = displayedChats
+      .map((c) => c?.id)
+      .filter((cid): cid is string => typeof cid === "string" && cid.length > 0);
+    if (chatIds.length === 0) {
+      setGlobalMsgMatches([]);
+      return;
+    }
+
+    let cancelled = false;
+    setIsSearchingMessages(true);
+    const timer = setTimeout(async () => {
+      try {
+        const safeQ = rawQ.replace(/[\\%_]/g, "\\$&");
+        const { data, error } = await supabase
+          .from("messages")
+          .select("id, chat_id, content, created_at, type")
+          .in("chat_id", chatIds)
+          .ilike("content", `%${safeQ}%`)
+          .neq("type", "deleted")
+          .neq("type", "alert")
+          .order("created_at", { ascending: false })
+          .limit(40);
+        if (!cancelled) {
+          if (error) {
+            console.warn("Sitewide message search failed:", error.message);
+            setGlobalMsgMatches([]);
+          } else {
+            setGlobalMsgMatches(
+              (data || []).filter((m: any) => m.type !== "system" && typeof m.content === "string" && m.content.trim())
+            );
+          }
+        }
+      } catch (e) {
+        if (!cancelled) setGlobalMsgMatches([]);
+      } finally {
+        if (!cancelled) setIsSearchingMessages(false);
+      }
+    }, 260);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery, displayedChats]);
+
   const resetModal = () => {
     setModalVisible(false);
     setMode("dm");
@@ -1031,12 +1086,16 @@ export default function Home() {
         {/* TAB 1: CHATS (Dribbble Card Feed) */}
         {webTab === "chats" && (
           <View style={{ flex: 1 }}>
-            {filteredAndSortedChats.length === 0 ? (
+            {filteredAndSortedChats.length === 0 && globalMsgMatches.length === 0 && !isSearchingMessages ? (
               <View style={webStyles.emptyBox}>
                 <MessageSquare size={52} color={theme.textMuted} />
-                <Text style={[webStyles.emptyTitle, { color: theme.text }]}>No messages yet</Text>
+                <Text style={[webStyles.emptyTitle, { color: theme.text }]}>
+                  {searchQuery.trim() ? "No matching messages" : "No messages yet"}
+                </Text>
                 <Text style={[webStyles.emptySubtitle, { color: theme.textMuted }]}>
-                  Tap + to start a direct message or group
+                  {searchQuery.trim()
+                    ? `No chats or messages found for "${searchQuery.trim()}"`
+                    : "Tap + to start a direct message or group"}
                 </Text>
               </View>
             ) : (
@@ -1047,6 +1106,66 @@ export default function Home() {
                 showsVerticalScrollIndicator={false}
                 refreshing={isRefreshing}
                 onRefresh={handleRefresh}
+                ListFooterComponent={
+                  searchQuery.trim().length >= 2 ? (
+                    <View style={{ marginTop: filteredAndSortedChats.length > 0 ? 12 : 0 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 8 }}>
+                        <Text style={{ fontSize: 12, fontWeight: "700", color: theme.textMuted, textTransform: "uppercase", letterSpacing: 0.6 }}>
+                          Messages {globalMsgMatches.length > 0 ? `(${globalMsgMatches.length})` : ""}
+                        </Text>
+                        {isSearchingMessages && <ActivityIndicator size="small" color={theme.accent} />}
+                      </View>
+                      {globalMsgMatches.map((m) => {
+                        const parentChat = displayedChats.find((c) => c.id === m.chat_id);
+                        const when = m.created_at
+                          ? new Date(m.created_at).toLocaleDateString([], { month: "short", day: "numeric" })
+                          : "";
+                        return (
+                          <TouchableOpacity
+                            key={m.id}
+                            style={[webStyles.chatRow, { borderBottomColor: "rgba(255,255,255,0.04)" }]}
+                            activeOpacity={0.75}
+                            onPress={() => {
+                              tryEnterFullscreen();
+                              router.push({
+                                pathname: "/chat",
+                                params: {
+                                  id: m.chat_id,
+                                  name: parentChat?.name || "Chat",
+                                  isGroup: parentChat?.isGroup ? "true" : "false",
+                                  jumpToMsgId: m.id,
+                                },
+                              });
+                            }}
+                          >
+                            <View style={webStyles.avatarWrap}>
+                              {parentChat?.avatar ? (
+                                <Image source={{ uri: parentChat.avatar }} style={webStyles.chatAvatarImg} />
+                              ) : (
+                                <View style={[webStyles.chatAvatarImg, { backgroundColor: "rgba(255,255,255,0.1)", justifyContent: "center", alignItems: "center" }]}>
+                                  {parentChat?.isGroup ? <Users size={20} color="#fff" /> : <User size={20} color="#fff" />}
+                                </View>
+                              )}
+                            </View>
+                            <View style={webStyles.chatInfoCol}>
+                              <View style={webStyles.chatTopLine}>
+                                <Text style={[webStyles.contactNameText, { color: theme.text }]} numberOfLines={1}>
+                                  {parentChat?.name || "Chat"}
+                                </Text>
+                                <Text style={[webStyles.timeAgoText, { color: theme.textMuted }]}>
+                                  {when}
+                                </Text>
+                              </View>
+                              <Text style={[webStyles.previewText, { color: theme.textMuted }]} numberOfLines={2}>
+                                {m.content}
+                              </Text>
+                            </View>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  ) : null
+                }
                 renderItem={({ item }) => {
                   const isPinned = pinnedChatIds.includes(item.id);
                   return (

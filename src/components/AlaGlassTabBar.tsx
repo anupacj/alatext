@@ -252,7 +252,7 @@ export default function AlaGlassTabBar({
             optics={{
               tintColor: isDark ? "rgb(20, 22, 28)" : "rgb(255, 255, 255)",
               refraction: 1.9,
-              dispersion: 0.28,
+              dispersion: 0,
             }}
           />
           {Platform.OS !== "web" && (
@@ -305,7 +305,7 @@ export default function AlaGlassTabBar({
               optics={{
                 tintColor: isDark ? "rgb(18, 20, 26)" : "rgb(255, 255, 255)",
                 refraction: isDragging ? 2.8 : 2.1,
-                dispersion: isDragging ? 0.56 : 0.36,
+                dispersion: isDragging ? 0.52 : 0,
               }}
             />
           </View>
