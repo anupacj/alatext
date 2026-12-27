@@ -1440,6 +1440,7 @@ export default function ChatScreen() {
   const headerTextColor = isAmoled ? "#ffffff" : (theme.id === "light" ? "#111111" : theme.id === "pink" ? "#5c0a2e" : "#ffffff");
 
   const handlePinMessage = useCallback(async (msg: Message | null) => {
+    const chatIdStr = Array.isArray(id) ? id[0] : String(id || "");
     const pinData = msg ? { id: msg.id, text: msg.text, sender: msg.sender } : null;
     setPinnedMessage(pinData);
 
@@ -1451,13 +1452,87 @@ export default function ChatScreen() {
       });
     }
 
-    if (id) {
+    if (chatIdStr) {
       if (pinData) {
-        await AsyncStorage.setItem(`chat_${id}_pinned`, JSON.stringify(pinData));
+        await AsyncStorage.setItem(`chat_${chatIdStr}_pinned`, JSON.stringify(pinData));
       } else {
-        await AsyncStorage.removeItem(`chat_${id}_pinned`);
+        await AsyncStorage.removeItem(`chat_${chatIdStr}_pinned`);
+      }
+
+      try {
+        const key = `pinned_chat_${chatIdStr}`;
+        const { error } = await supabase
+          .from("app_settings")
+          .upsert(
+            { key, value: pinData, updated_at: new Date().toISOString() },
+            { onConflict: "key" }
+          );
+        if (error) console.warn("Pin persist failed:", error.message);
+      } catch (err) {
+        console.warn("Pin persist error:", err);
       }
     }
+  }, [id]);
+
+  // Sync pinned message from Supabase app_settings across devices & refreshes
+  useEffect(() => {
+    const chatIdStr = Array.isArray(id) ? id[0] : String(id || "");
+    if (!chatIdStr) return;
+    let active = true;
+    let cloudLoaded = false;
+    const cacheKey = `chat_${chatIdStr}_pinned`;
+
+    AsyncStorage.getItem(cacheKey)
+      .then((raw) => {
+        if (!active || cloudLoaded || !raw) return;
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed?.id) setPinnedMessage(parsed);
+        } catch {}
+      })
+      .catch(() => {});
+
+    const fetchCloudPin = async () => {
+      try {
+        const { data, error } = await supabase
+          .from("app_settings")
+          .select("value")
+          .eq("key", `pinned_chat_${chatIdStr}`)
+          .maybeSingle();
+        if (!active || error) return;
+        cloudLoaded = true;
+        if (data && data.value && typeof data.value === "object" && (data.value as any).id) {
+          const p = data.value as { id: string; text: string; sender: string };
+          setPinnedMessage(p);
+          AsyncStorage.setItem(cacheKey, JSON.stringify(p)).catch(() => {});
+        } else if (data && data.value === null) {
+          setPinnedMessage(null);
+          AsyncStorage.removeItem(cacheKey).catch(() => {});
+        }
+      } catch {}
+    };
+
+    fetchCloudPin();
+
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      const onFocus = () => fetchCloudPin();
+      const onVis = () => {
+        if (typeof document !== "undefined" && document.visibilityState === "visible") {
+          fetchCloudPin();
+        }
+      };
+      window.addEventListener("focus", onFocus);
+      document.addEventListener("visibilitychange", onVis);
+      return () => {
+        active = false;
+        window.removeEventListener("focus", onFocus);
+        document.removeEventListener("visibilitychange", onVis);
+      };
+    }
+
+    return () => {
+      active = false;
+    };
   }, [id]);
 
   const activateHeartGlowAndBlink = useCallback(() => {
@@ -2458,8 +2533,6 @@ export default function ChatScreen() {
           initialSettings = JSON.parse(cachedSettings);
           setChatSettings(initialSettings);
         }
-        const cachedPin = await AsyncStorage.getItem(`chat_${id}_pinned`);
-        if (cachedPin) setPinnedMessage(JSON.parse(cachedPin));
       } catch (e) {}
 
       const { data: prof } = await supabase.from("profiles").select("*").eq("id", user.id).single();
@@ -3327,7 +3400,16 @@ export default function ChatScreen() {
         }
       })
       .on("broadcast", { event: "pin_update" }, (payload) => {
-        setPinnedMessage(payload.payload.pinnedMessage || null);
+        const nextPin = payload.payload?.pinnedMessage || null;
+        setPinnedMessage(nextPin);
+        const chatIdStr = Array.isArray(id) ? id[0] : String(id || "");
+        if (chatIdStr) {
+          if (nextPin) {
+            AsyncStorage.setItem(`chat_${chatIdStr}_pinned`, JSON.stringify(nextPin)).catch(() => {});
+          } else {
+            AsyncStorage.removeItem(`chat_${chatIdStr}_pinned`).catch(() => {});
+          }
+        }
       })
       .on("broadcast", { event: "chat_avatar_sync" }, (payload: any) => {
         if (payload.payload?.userId) {
@@ -6081,7 +6163,7 @@ export default function ChatScreen() {
             style={[
               {
                 position: "absolute",
-                top: Platform.OS === "web" ? (isDesktop ? 70 : 80) : (Platform.OS === "ios" ? 104 : 96),
+                top: headerPaddingTop + effectivePillHeight + 8,
                 left: isDesktop ? 20 : 10,
                 right: isDesktop ? 20 : 10,
                 zIndex: 40,
