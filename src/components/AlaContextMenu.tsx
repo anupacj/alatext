@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   Platform,
   Pressable,
+  Image,
 } from "react-native";
 import {
   RotateCw,
@@ -26,11 +27,16 @@ import {
   Check,
   Heart,
   FileText,
+  Plus,
+  Mic,
+  Video,
+  File as FileIcon,
 } from "lucide-react-native";
 import { useRouter } from "expo-router";
 import { useTheme } from "../context/ThemeContext";
 import { useAlaPin } from "../context/AlaPinContext";
 import { isFullscreenActive, tryEnterFullscreen, exitFullscreen } from "../lib/fullscreen";
+import { AlaGlassLayer, alaGlassHostProps, alaGlassHostStyle } from "./AlaLiquidGlass";
 import {
   MENU_PHYSICS,
   MENU_SPRINGS,
@@ -49,8 +55,20 @@ const THEME_LIST = [
   { id: "hacker", label: "Hacker" },
 ];
 
+const PRIMARY_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+const EXTRA_REACTIONS = ["🔥", "🎉", "😍", "🥺", "💯", "👏", "🫶", "😭"];
+
 const SEED_SIZE = 44;
 const MENU_W = 246;
+const REACTION_PILL_H = 48;
+const STACK_GAP = 10;
+
+type BubbleRect = {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+};
 
 export default function AlaContextMenu() {
   const { theme, setTheme } = useTheme();
@@ -62,6 +80,19 @@ export default function AlaContextMenu() {
   const [mounted, setMounted] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [pos, setPos] = useState({ x: 16, y: 16 });
+  const [anchorRight, setAnchorRight] = useState(false);
+  const [bubbleLayout, setBubbleLayout] = useState<{
+    origTop: number;
+    targetTop: number;
+    left: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const [reactionPos, setReactionPos] = useState<{ x: number; y: number } | null>(null);
+  const [myReaction, setMyReaction] = useState<string>("");
+  const [showMoreReactions, setShowMoreReactions] = useState(false);
+  const [bubbleStyleInfo, setBubbleStyleInfo] = useState<{ bg?: string; textColor?: string } | null>(null);
+
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [menuType, setMenuType] = useState<"app" | "message">("app");
   const [msgData, setMsgData] = useState<any>(null);
@@ -70,10 +101,22 @@ export default function AlaContextMenu() {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [measuredH, setMeasuredH] = useState(250);
 
+  const backdropRef = useRef<any>(null);
+  const bubbleRef = useRef<any>(null);
+  const reactionRef = useRef<any>(null);
+  const glassHostRef = useRef<any>(null);
+  const shadowRef = useRef<any>(null);
+  const rimRef = useRef<any>(null);
   const cardRef = useRef<any>(null);
   const contentRef = useRef<any>(null);
   const measuredHRef = useRef(250);
   measuredHRef.current = measuredH;
+  const anchorRightRef = useRef(false);
+  anchorRightRef.current = anchorRight;
+  const menuTypeRef = useRef<"app" | "message">("app");
+  menuTypeRef.current = menuType;
+  const bubbleLayoutRef = useRef(bubbleLayout);
+  bubbleLayoutRef.current = bubbleLayout;
 
   const springsRef = useRef<{
     pace: SpringState;
@@ -97,29 +140,92 @@ export default function AlaContextMenu() {
     wasOpen: false,
   });
 
-  const openMenuAt = useCallback((posX: number, posY: number, type: "app" | "message" = "app") => {
-    const screenW = typeof window !== "undefined" ? window.innerWidth : 360;
-    const screenH = typeof window !== "undefined" ? window.innerHeight : 640;
-    const estH = type === "message" ? 330 : 250;
+  const openMenuAt = useCallback(
+    (
+      posX: number,
+      posY: number,
+      type: "app" | "message" = "app",
+      rect?: BubbleRect | null,
+      item?: any
+    ) => {
+      const screenW = typeof window !== "undefined" ? window.innerWidth : 360;
+      const screenH = typeof window !== "undefined" ? window.innerHeight : 640;
+      const estH = type === "message" ? (item?.isMe ? 345 : 295) : 262;
+      const sidePad = 14;
 
-    let x = posX;
-    let y = posY;
-    if (x + MENU_W > screenW - 14) x = screenW - MENU_W - 14;
-    if (y + estH > screenH - 14) y = screenH - estH - 14;
+      setShowMoreReactions(false);
+      setHoveredId(null);
+      setIsFullscreen(isFullscreenActive());
+      setMeasuredH(estH);
 
-    setPos({ x: Math.max(14, x), y: Math.max(14, y) });
-    setMeasuredH(estH);
-    setHoveredId(null);
-    setIsFullscreen(isFullscreenActive());
-    setMounted(true);
-    setIsOpen(true);
-  }, []);
+      if (type === "message" && rect && rect.width > 0 && rect.height > 0) {
+        const clampedH = Math.min(rect.height, Math.max(120, screenH * 0.42));
+        const clampedW = Math.min(rect.width, screenW - sidePad * 2);
+        const clampedLeft = Math.min(Math.max(sidePad, rect.left), screenW - clampedW - sidePad);
+        const isRightAligned = !!item?.isMe || rect.left + rect.width * 0.5 > screenW * 0.54;
+
+        // Compute ideal vertical stack so reaction pill + highlighted bubble + menu all stay on-screen
+        const topSafe = 24;
+        const bottomSafe = 18;
+        const totalStack = REACTION_PILL_H + STACK_GAP + clampedH + STACK_GAP + estH;
+        let targetBubbleTop = rect.top;
+
+        const minBubbleTop = topSafe + REACTION_PILL_H + STACK_GAP;
+        const maxBubbleTop = screenH - bottomSafe - estH - STACK_GAP - clampedH;
+
+        if (totalStack <= screenH - topSafe - bottomSafe) {
+          targetBubbleTop = Math.min(Math.max(minBubbleTop, rect.top), maxBubbleTop);
+        } else {
+          // Very tall message: prioritize showing reaction pill + bubble top + most of menu
+          targetBubbleTop = Math.max(minBubbleTop, Math.min(rect.top, screenH * 0.28));
+        }
+
+        const menuY = Math.min(
+          Math.max(topSafe, targetBubbleTop + clampedH + STACK_GAP),
+          screenH - bottomSafe - Math.min(estH, screenH - topSafe - bottomSafe)
+        );
+        const menuX = isRightAligned
+          ? Math.max(sidePad, Math.min(screenW - MENU_W - sidePad, clampedLeft + clampedW - MENU_W))
+          : Math.min(Math.max(sidePad, clampedLeft), screenW - MENU_W - sidePad);
+
+        const pillW = Math.min(316, screenW - sidePad * 2);
+        const rx = isRightAligned
+          ? Math.max(sidePad, Math.min(screenW - pillW - sidePad, clampedLeft + clampedW - pillW))
+          : Math.min(Math.max(sidePad, clampedLeft), screenW - pillW - sidePad);
+        const ry = Math.max(12, targetBubbleTop - REACTION_PILL_H - STACK_GAP);
+
+        setAnchorRight(isRightAligned);
+        setBubbleLayout({
+          origTop: rect.top,
+          targetTop: targetBubbleTop,
+          left: clampedLeft,
+          width: clampedW,
+          height: clampedH,
+        });
+        setReactionPos({ x: rx, y: ry });
+        setPos({ x: menuX, y: menuY });
+      } else {
+        setAnchorRight(false);
+        setBubbleLayout(null);
+        setReactionPos(null);
+        let x = posX;
+        let y = posY;
+        if (x + MENU_W > screenW - sidePad) x = screenW - MENU_W - sidePad;
+        if (y + estH > screenH - sidePad) y = screenH - estH - sidePad;
+        setPos({ x: Math.max(sidePad, x), y: Math.max(sidePad, y) });
+      }
+
+      setMounted(true);
+      setIsOpen(true);
+    },
+    []
+  );
 
   const closeMenu = useCallback(() => {
     setIsOpen(false);
   }, []);
 
-  // Exact `bilalgursen/liquid-glass` MENU multi-spring morph animation
+  // Exact `bilalgursen/liquid-glass` MENU multi-spring morph animation + iOS focus blur/lift
   useEffect(() => {
     if (!mounted || Platform.OS !== "web") return;
     const st = springsRef.current;
@@ -144,6 +250,9 @@ export default function AlaContextMenu() {
       const dt = Math.min(0.032, Math.max(0.001, (now - st.lastT) / 1000));
       st.lastT = now;
       const targetH = measuredHRef.current;
+      const alignRight = anchorRightRef.current;
+      const isMsg = menuTypeRef.current === "message";
+      const bLayout = bubbleLayoutRef.current;
 
       if (isOpen) {
         stepSpring(st.pace, 1, MENU_SPRINGS.openPace, dt);
@@ -160,6 +269,7 @@ export default function AlaContextMenu() {
       }
 
       const p = st.pace.x;
+      const pClamped = clamp01(p);
       const throwY = isOpen ? (st.offsetY.x - 1) * 14 : 0;
       const throwX = isOpen ? (st.offsetX.x - 1) * 8 : 0;
       const curW = Math.max(SEED_SIZE * 0.9, st.w.x + Math.max(0, throwX));
@@ -168,13 +278,70 @@ export default function AlaContextMenu() {
       const roundT = smoothRange(p, MENU_PHYSICS.roundFrom, MENU_PHYSICS.roundUntil);
       const pillRadius = Math.min(curW, curH) * MENU_PHYSICS.round;
       const curR = lerp(pillRadius, 24, roundT);
+      const opGlass = clamp01(p * 3.8);
+
+      // 1. Full-screen frosted blur overlay (static GPU blur + animated opacity = silky 60/120fps)
+      const backdropNode = backdropRef.current as HTMLElement | null;
+      if (backdropNode?.style) {
+        backdropNode.style.opacity = `${pClamped.toFixed(3)}`;
+      }
+
+      // 2. Highlighted elevated message bubble lift & glide into safe frame
+      const bubbleNode = bubbleRef.current as HTMLElement | null;
+      if (bubbleNode?.style && bLayout && isMsg) {
+        const liftT = smoothRange(p, 0, 0.72);
+        const yDelta = lerp(bLayout.origTop - bLayout.targetTop, 0, liftT);
+        const scale = lerp(1, 1.035, smoothRange(p, 0, 0.68));
+        bubbleNode.style.opacity = `${clamp01(p * 5).toFixed(3)}`;
+        bubbleNode.style.transform = `translate3d(0px, ${yDelta.toFixed(2)}px, 0px) scale(${scale.toFixed(4)})`;
+      }
+
+      // 3. Floating liquid glass quick-reaction emoji pill
+      const rxNode = reactionRef.current as HTMLElement | null;
+      if (rxNode?.style && isMsg) {
+        const rxT = smoothRange(p, 0.08, 0.78);
+        const rxScale = lerp(0.72, 1, p);
+        const rxY = lerp(10, 0, rxT);
+        rxNode.style.opacity = `${clamp01(rxT * 1.4).toFixed(3)}`;
+        rxNode.style.transform = `translate3d(0px, ${rxY.toFixed(2)}px, 0px) scale(${rxScale.toFixed(4)})`;
+      }
+
+      // 4. Fixed-size sibling GPU Liquid Glass layer (clip-path tracks spring, zero map regen!)
+      const leftClip = alignRight ? Math.max(0, MENU_W - curW) : 0;
+      const rightClip = alignRight ? 0 : Math.max(0, MENU_W - curW);
+      const bottomClip = Math.max(0, targetH - curH);
+      const clipStr = `inset(0px ${rightClip.toFixed(1)}px ${bottomClip.toFixed(1)}px ${leftClip.toFixed(1)}px round ${curR.toFixed(1)}px)`;
+
+      const glassNode = glassHostRef.current as HTMLElement | null;
+      if (glassNode?.style) {
+        glassNode.style.setProperty("--lg-clip", clipStr);
+        glassNode.style.clipPath = clipStr;
+        (glassNode.style as any).webkitClipPath = clipStr;
+        glassNode.style.opacity = `${opGlass.toFixed(3)}`;
+      }
+
+      const shadowNode = shadowRef.current as HTMLElement | null;
+      if (shadowNode?.style) {
+        shadowNode.style.width = `${curW.toFixed(1)}px`;
+        shadowNode.style.height = `${curH.toFixed(1)}px`;
+        shadowNode.style.borderRadius = `${curR.toFixed(1)}px`;
+        shadowNode.style.opacity = `${opGlass.toFixed(3)}`;
+      }
+
+      const rimNode = rimRef.current as HTMLElement | null;
+      if (rimNode?.style) {
+        rimNode.style.width = `${curW.toFixed(1)}px`;
+        rimNode.style.height = `${curH.toFixed(1)}px`;
+        rimNode.style.borderRadius = `${curR.toFixed(1)}px`;
+        rimNode.style.opacity = `${opGlass.toFixed(3)}`;
+      }
 
       const cardNode = cardRef.current as HTMLElement | null;
       if (cardNode?.style) {
         cardNode.style.width = `${curW.toFixed(1)}px`;
         cardNode.style.height = `${curH.toFixed(1)}px`;
         cardNode.style.borderRadius = `${curR.toFixed(1)}px`;
-        cardNode.style.opacity = `${clamp01(p * 3.8).toFixed(3)}`;
+        cardNode.style.opacity = `${opGlass.toFixed(3)}`;
       }
 
       const contentNode = contentRef.current as HTMLElement | null;
@@ -187,7 +354,7 @@ export default function AlaContextMenu() {
           contentNode.style.opacity = `${op.toFixed(3)}`;
           contentNode.style.filter = blurPx > 0.1 ? `blur(${blurPx.toFixed(2)}px)` : "none";
           contentNode.style.transform = `scale(${zoom.toFixed(3)})`;
-          contentNode.style.transformOrigin = "top left";
+          contentNode.style.transformOrigin = alignRight ? "top right" : "top left";
         } else {
           const elapsed = (now - st.closeStartT) / 1000;
           const fadeOut = 1 - clamp01(elapsed / MENU_PHYSICS.closeFade);
@@ -229,7 +396,7 @@ export default function AlaContextMenu() {
 
       if (Date.now() - lastMenuOpenTime < 650) return;
 
-      const msgTarget = (e.target as HTMLElement)?.closest?.("[data-msg-id], [data-msgid]");
+      const msgTarget = (e.target as HTMLElement)?.closest?.("[data-msg-id], [data-msgid]") as HTMLElement | null;
       if (msgTarget) {
         const msgId =
           msgTarget.getAttribute("data-msg-id") ||
@@ -237,10 +404,21 @@ export default function AlaContextMenu() {
           (msgTarget as any)?.dataset?.msgId ||
           (msgTarget as any)?.dataset?.msgid;
         if (msgId) {
+          const domRect = msgTarget.getBoundingClientRect();
           lastMenuOpenTime = Date.now();
           window.dispatchEvent(
             new CustomEvent("resolve_and_open_msg_context_menu", {
-              detail: { x: e.clientX, y: e.clientY, msgId },
+              detail: {
+                x: e.clientX,
+                y: e.clientY,
+                msgId,
+                rect: {
+                  top: domRect.top,
+                  left: domRect.left,
+                  width: domRect.width,
+                  height: domRect.height,
+                },
+              },
             })
           );
           return;
@@ -251,6 +429,8 @@ export default function AlaContextMenu() {
       setMenuType("app");
       setMsgData(null);
       setIsGroupMsg(false);
+      setMyReaction("");
+      setBubbleStyleInfo(null);
       openMenuAt(e.clientX, e.clientY, "app");
     };
 
@@ -260,7 +440,10 @@ export default function AlaContextMenu() {
 
     const handleBgTouchStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) {
-        if (bgLongPressTimer) { clearTimeout(bgLongPressTimer); bgLongPressTimer = null; }
+        if (bgLongPressTimer) {
+          clearTimeout(bgLongPressTimer);
+          bgLongPressTimer = null;
+        }
         return;
       }
       const target = e.target as HTMLElement | null;
@@ -282,6 +465,8 @@ export default function AlaContextMenu() {
         setMenuType("app");
         setMsgData(null);
         setIsGroupMsg(false);
+        setMyReaction("");
+        setBubbleStyleInfo(null);
         openMenuAt(bgStartX, bgStartY, "app");
       }, 480);
     };
@@ -304,16 +489,30 @@ export default function AlaContextMenu() {
 
     const handleCustomMenu = (e: any) => {
       lastMenuOpenTime = Date.now();
-      const { x, y, type, item, isGroup } = e.detail || {};
+      const { x, y, type, item, isGroup, rect, myReaction: rx, bubbleBg, bubbleTextColor } = e.detail || {};
       const resolvedType = type === "message" ? "message" : "app";
+      let resolvedRect: BubbleRect | null = rect || null;
+      if (resolvedType === "message" && !resolvedRect && item?.id) {
+        try {
+          const el = document.querySelector(`[data-msg-id="${item.id}"], [data-msgid="${item.id}"]`) as HTMLElement | null;
+          if (el) {
+            const dr = el.getBoundingClientRect();
+            resolvedRect = { top: dr.top, left: dr.left, width: dr.width, height: dr.height };
+          }
+        } catch {}
+      }
       setMenuType(resolvedType);
       setMsgData(item || null);
       setIsGroupMsg(!!isGroup);
-      openMenuAt(x || 100, y || 100, resolvedType);
+      setMyReaction(rx || "");
+      setBubbleStyleInfo(bubbleBg || bubbleTextColor ? { bg: bubbleBg, textColor: bubbleTextColor } : null);
+      openMenuAt(x || 100, y || 100, resolvedType, resolvedRect, item);
     };
 
-    const handleClickOutside = () => {
+    const handleClickOutside = (e: MouseEvent) => {
       if (Date.now() - lastMenuOpenTime < 450) return;
+      const target = e?.target as HTMLElement | null;
+      if (target?.closest?.("[data-ala-context-menu]")) return;
       closeMenu();
     };
 
@@ -361,6 +560,7 @@ export default function AlaContextMenu() {
   if (!mounted || Platform.OS !== "web") return null;
 
   const currentThemeIdx = THEME_LIST.findIndex((t) => t.id === theme.id);
+  const isMsgFocus = menuType === "message" && !!msgData;
 
   const handleNextTheme = (dir: "next" | "prev") => {
     let newIdx = dir === "next" ? currentThemeIdx + 1 : currentThemeIdx - 1;
@@ -426,67 +626,188 @@ export default function AlaContextMenu() {
     );
   };
 
-  const surfaceBg = isLight
-    ? "rgba(248, 248, 252, 0.86)"
-    : isAmoled
-      ? "rgba(18, 18, 22, 0.82)"
-      : "rgba(28, 28, 32, 0.80)";
-  const borderCol = isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.12)";
-  const textCol = isLight ? "#111827" : "#f5f5f7";
-  const mutedCol = isLight ? "rgba(0,0,0,0.52)" : "rgba(255,255,255,0.56)";
-  const iconCol = isLight ? "#1f2937" : "rgba(245,245,247,0.88)";
-  const hoverBg = isLight ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.09)";
-  const dividerCol = isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.09)";
-  const chipBg = isLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.09)";
+  const handleSelectReaction = (emoji: string) => {
+    try {
+      if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(14);
+    } catch {}
+    if (msgData?.id) {
+      window.dispatchEvent(
+        new CustomEvent("ala_message_react", {
+          detail: { msgId: msgData.id, emoji },
+        })
+      );
+    }
+    closeMenu();
+  };
 
-  const hoverHandlers = (id: string) =>
-    Platform.OS === "web"
-      ? ({
-          onMouseEnter: () => setHoveredId(id),
-          onMouseLeave: () => setHoveredId((prev) => (prev === id ? null : prev)),
-        } as any)
-      : {};
+  const textCol = isLight ? "#111827" : "#f5f5f7";
+  const mutedCol = isLight ? "rgba(0,0,0,0.56)" : "rgba(255,255,255,0.62)";
+  const iconCol = isLight ? "#1f2937" : "rgba(245,245,247,0.92)";
+  const hoverBg = isLight ? "rgba(0,0,0,0.07)" : "rgba(255,255,255,0.12)";
+  const dividerCol = isLight ? "rgba(0,0,0,0.09)" : "rgba(255,255,255,0.12)";
+  const chipBg = isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.12)";
+
+  const hoverHandlers = (id: string) => ({
+    onMouseEnter: () => setHoveredId(id),
+    onMouseLeave: () => setHoveredId((prev) => (prev === id ? null : prev)),
+  });
+
+  const renderHighlightedBubble = () => {
+    if (!isMsgFocus || !bubbleLayout || !msgData) return null;
+
+    const isMe = !!msgData.isMe;
+    const defaultBg = isMe
+      ? (theme.id === "pink" ? "#ec4899" : isAmoled ? "#1e293b" : (theme.accent || "#0ea5e9"))
+      : (isLight ? "rgba(255,255,255,0.96)" : isAmoled ? "#18181c" : "rgba(38, 40, 48, 0.96)");
+    const bg = bubbleStyleInfo?.bg || defaultBg;
+    const fg = bubbleStyleInfo?.textColor || (isMe ? "#ffffff" : isLight ? "#111827" : "#f5f5f7");
+    const isMediaSticker = msgData.type === "sticker";
+    const isImage = msgData.type === "image";
+    const isVideo = msgData.type === "video";
+    const isAudio = msgData.type === "audio";
+    const isFile = msgData.type === "document" || msgData.type === "file";
+
+    return (
+      <View
+        ref={bubbleRef}
+        pointerEvents="none"
+        {...({ "data-ala-context-menu": "true" } as any)}
+        style={[
+          styles.bubbleCloneWrap,
+          {
+            top: bubbleLayout.targetTop,
+            left: bubbleLayout.left,
+            width: bubbleLayout.width,
+            maxHeight: bubbleLayout.height,
+            alignItems: isMe ? "flex-end" : "flex-start",
+            opacity: 0,
+            transformOrigin: isMe ? "right center" : "left center",
+          } as any,
+        ]}
+      >
+        {isMediaSticker && msgData.text ? (
+          <Image
+            source={{ uri: msgData.text }}
+            style={{ width: Math.min(180, bubbleLayout.width), height: Math.min(180, bubbleLayout.height) }}
+            resizeMode="contain"
+          />
+        ) : isImage && msgData.text ? (
+          <View
+            style={[
+              styles.bubbleCloneBox,
+              {
+                padding: 4,
+                backgroundColor: bg,
+                borderRadius: 20,
+                overflow: "hidden",
+                boxShadow: "0 18px 46px rgba(0,0,0,0.45), 0 0 0 1px rgba(255,255,255,0.16)",
+              } as any,
+            ]}
+          >
+            <Image
+              source={{ uri: msgData.text }}
+              style={{
+                width: Math.max(120, Math.min(280, bubbleLayout.width - 8)),
+                height: Math.max(80, Math.min(240, bubbleLayout.height - 8)),
+                borderRadius: 16,
+              }}
+              resizeMode="cover"
+            />
+          </View>
+        ) : (
+          <View
+            style={[
+              styles.bubbleCloneBox,
+              {
+                backgroundColor: bg,
+                borderTopLeftRadius: 18,
+                borderTopRightRadius: 18,
+                borderBottomLeftRadius: isMe ? 18 : 6,
+                borderBottomRightRadius: isMe ? 6 : 18,
+                maxWidth: bubbleLayout.width,
+                boxShadow: isLight
+                  ? "0 16px 42px rgba(0,0,0,0.18), 0 0 0 1px rgba(255,255,255,0.45)"
+                  : "0 18px 48px rgba(0,0,0,0.52), 0 0 0 1px rgba(255,255,255,0.16)",
+              } as any,
+            ]}
+          >
+            {isAudio ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 2 }}>
+                <Mic size={16} color={fg} />
+                <Text style={{ color: fg, fontFamily: "Josefin Sans", fontSize: 14.5 }}>
+                  Voice message
+                </Text>
+              </View>
+            ) : isVideo ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 2 }}>
+                <Video size={16} color={fg} />
+                <Text style={{ color: fg, fontFamily: "Josefin Sans", fontSize: 14.5 }}>
+                  Video message
+                </Text>
+              </View>
+            ) : isFile ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 2 }}>
+                <FileIcon size={16} color={fg} />
+                <Text style={{ color: fg, fontFamily: "Josefin Sans", fontSize: 14.5 }} numberOfLines={1}>
+                  Attachment
+                </Text>
+              </View>
+            ) : (
+              <Text
+                style={{
+                  color: fg,
+                  fontFamily: msgData.custom_font || "Josefin Sans",
+                  fontSize: 15,
+                  lineHeight: 21,
+                }}
+                numberOfLines={8}
+              >
+                {msgData.text || "Message"}
+              </Text>
+            )}
+            {msgData.time ? (
+              <Text
+                style={{
+                  color: isMe ? "rgba(255,255,255,0.72)" : mutedCol,
+                  fontSize: 10.5,
+                  fontFamily: "Josefin Sans",
+                  alignSelf: "flex-end",
+                  marginTop: 4,
+                }}
+              >
+                {msgData.time}
+              </Text>
+            ) : null}
+          </View>
+        )}
+      </View>
+    );
+  };
 
   const renderMenuBody = () =>
     menuType === "message" && msgData ? (
       <>
-        <View style={{ paddingHorizontal: 12, paddingTop: 6, paddingBottom: 8 }}>
-          <Text style={{ fontSize: 12, fontWeight: "500", color: mutedCol, fontFamily: "Josefin Sans" }} numberOfLines={1}>
-            {msgData.text?.trim()
-              ? msgData.text.trim()
-              : msgData.type === "image"
-                ? "Photo"
-                : msgData.type === "video"
-                  ? "Video"
-                  : msgData.type === "audio"
-                    ? "Voice message"
-                    : "Message"}
-            {msgData.time ? ` · ${msgData.time}` : ""}
-          </Text>
-        </View>
-        <View style={[styles.divider, { backgroundColor: dividerCol }]} />
-
         <TouchableOpacity style={[styles.menuItem, hoveredId === "reply" && { backgroundColor: hoverBg }]} onPress={() => handleMsgAction("reply")} activeOpacity={0.68} {...hoverHandlers("reply")}>
           <View style={styles.iconSlot}><Reply size={18} strokeWidth={1.85} color={iconCol} /></View>
-          <Text style={[styles.menuText, { color: textCol }]}>Reply</Text>
+          <Text style={[styles.menuText, { color: textCol }, !isLight && styles.darkTextShadow]}>Reply</Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={[styles.menuItem, hoveredId === "pin" && { backgroundColor: hoverBg }]} onPress={() => handleMsgAction("pin")} activeOpacity={0.68} {...hoverHandlers("pin")}>
           <View style={styles.iconSlot}><Pin size={18} strokeWidth={1.85} color={iconCol} /></View>
-          <Text style={[styles.menuText, { color: textCol }]}>Pin message</Text>
+          <Text style={[styles.menuText, { color: textCol }, !isLight && styles.darkTextShadow]}>Pin message</Text>
         </TouchableOpacity>
 
         {!isGroupMsg && (
           <TouchableOpacity style={[styles.menuItem, hoveredId === "mem" && { backgroundColor: hoverBg }]} onPress={() => handleMsgAction("save_memory")} activeOpacity={0.68} {...hoverHandlers("mem")}>
             <View style={styles.iconSlot}><Heart size={18} strokeWidth={1.85} color={iconCol} /></View>
-            <Text style={[styles.menuText, { color: textCol }]}>Save to memories</Text>
+            <Text style={[styles.menuText, { color: textCol }, !isLight && styles.darkTextShadow]}>Save to memories</Text>
           </TouchableOpacity>
         )}
 
         {!isGroupMsg && (
           <TouchableOpacity style={[styles.menuItem, hoveredId === "note" && { backgroundColor: hoverBg }]} onPress={() => handleMsgAction("save_note")} activeOpacity={0.68} {...hoverHandlers("note")}>
             <View style={styles.iconSlot}><FileText size={18} strokeWidth={1.85} color={iconCol} /></View>
-            <Text style={[styles.menuText, { color: textCol }]}>Save to notes</Text>
+            <Text style={[styles.menuText, { color: textCol }, !isLight && styles.darkTextShadow]}>Save to notes</Text>
           </TouchableOpacity>
         )}
 
@@ -494,7 +815,7 @@ export default function AlaContextMenu() {
           <View style={styles.iconSlot}>
             {copied ? <Check size={18} strokeWidth={2} color="#30d158" /> : <Copy size={18} strokeWidth={1.85} color={iconCol} />}
           </View>
-          <Text style={[styles.menuText, { color: copied ? "#30d158" : textCol }]}>
+          <Text style={[styles.menuText, { color: copied ? "#30d158" : textCol }, !isLight && styles.darkTextShadow]}>
             {copied ? "Copied" : "Copy text"}
           </Text>
         </TouchableOpacity>
@@ -505,7 +826,7 @@ export default function AlaContextMenu() {
           <>
             <TouchableOpacity style={[styles.menuItem, hoveredId === "edit" && { backgroundColor: hoverBg }]} onPress={() => handleMsgAction("edit")} activeOpacity={0.68} {...hoverHandlers("edit")}>
               <View style={styles.iconSlot}><Edit2 size={18} strokeWidth={1.85} color={iconCol} /></View>
-              <Text style={[styles.menuText, { color: textCol }]}>Edit message</Text>
+              <Text style={[styles.menuText, { color: textCol }, !isLight && styles.darkTextShadow]}>Edit message</Text>
             </TouchableOpacity>
 
             <TouchableOpacity style={[styles.menuItem, hoveredId === "del" && { backgroundColor: hoverBg }]} onPress={() => handleMsgAction("delete")} activeOpacity={0.68} {...hoverHandlers("del")}>
@@ -516,7 +837,7 @@ export default function AlaContextMenu() {
         ) : (
           <TouchableOpacity style={[styles.menuItem, hoveredId === "prof" && { backgroundColor: hoverBg }]} onPress={() => handleMsgAction("profile")} activeOpacity={0.68} {...hoverHandlers("prof")}>
             <View style={styles.iconSlot}><User size={18} strokeWidth={1.85} color={iconCol} /></View>
-            <Text style={[styles.menuText, { color: textCol }]}>Sender info</Text>
+            <Text style={[styles.menuText, { color: textCol }, !isLight && styles.darkTextShadow]}>Sender info</Text>
           </TouchableOpacity>
         )}
       </>
@@ -524,21 +845,21 @@ export default function AlaContextMenu() {
       <>
         <TouchableOpacity style={[styles.menuItem, hoveredId === "refresh" && { backgroundColor: hoverBg }]} onPress={handleRefresh} activeOpacity={0.68} {...hoverHandlers("refresh")}>
           <View style={styles.iconSlot}><RotateCw size={18} strokeWidth={1.85} color={iconCol} /></View>
-          <Text style={[styles.menuText, { color: textCol }]}>Refresh</Text>
+          <Text style={[styles.menuText, { color: textCol }, !isLight && styles.darkTextShadow]}>Refresh</Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={[styles.menuItem, hoveredId === "fs" && { backgroundColor: hoverBg }]} onPress={toggleFullscreen} activeOpacity={0.68} {...hoverHandlers("fs")}>
           <View style={styles.iconSlot}>
             {isFullscreen ? <Minimize2 size={18} strokeWidth={1.85} color={iconCol} /> : <Maximize2 size={18} strokeWidth={1.85} color={iconCol} />}
           </View>
-          <Text style={[styles.menuText, { color: textCol }]}>
+          <Text style={[styles.menuText, { color: textCol }, !isLight && styles.darkTextShadow]}>
             {isFullscreen ? "Exit fullscreen" : "Fullscreen"}
           </Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={[styles.menuItem, hoveredId === "home" && { backgroundColor: hoverBg }]} onPress={handleGoHome} activeOpacity={0.68} {...hoverHandlers("home")}>
           <View style={styles.iconSlot}><MessageSquare size={18} strokeWidth={1.85} color={iconCol} /></View>
-          <Text style={[styles.menuText, { color: textCol }]}>Home</Text>
+          <Text style={[styles.menuText, { color: textCol }, !isLight && styles.darkTextShadow]}>Home</Text>
         </TouchableOpacity>
 
         <View style={[styles.divider, { backgroundColor: dividerCol }]} />
@@ -591,7 +912,130 @@ export default function AlaContextMenu() {
 
   return (
     <>
-      <Pressable style={styles.overlay} onPress={closeMenu} />
+      {/* Full-screen iOS frosted blur overlay (for held messages) or light tap catcher (for app menu) */}
+      <Pressable
+        ref={backdropRef}
+        style={[
+          styles.overlay,
+          isMsgFocus
+            ? ({
+                backgroundColor: isLight
+                  ? "rgba(240, 244, 250, 0.28)"
+                  : "rgba(6, 8, 14, 0.36)",
+                backdropFilter: "blur(18px) saturate(145%)",
+                WebkitBackdropFilter: "blur(18px) saturate(145%)",
+                opacity: 0,
+                willChange: "opacity",
+              } as any)
+            : ({
+                backgroundColor: "rgba(0, 0, 0, 0.06)",
+                opacity: 0,
+              } as any),
+        ]}
+        onPress={closeMenu}
+      />
+
+      {/* Highlighted unblurred elevated message bubble above the frosted blur */}
+      {renderHighlightedBubble()}
+
+      {/* Floating Liquid Glass Quick-Reaction Emoji Pill */}
+      {isMsgFocus && reactionPos && (
+        <View
+          ref={reactionRef}
+          {...({ "data-ala-context-menu": "true" } as any)}
+          {...alaGlassHostProps}
+          style={[
+            styles.reactionPill,
+            {
+              left: reactionPos.x,
+              top: reactionPos.y,
+              borderRadius: showMoreReactions ? 24 : 999,
+              backgroundColor: isLight ? "rgba(255, 255, 255, 0.28)" : "rgba(22, 24, 34, 0.28)",
+              boxShadow: isLight
+                ? "0 16px 40px rgba(0,0,0,0.16), inset 0 1px 0 rgba(255,255,255,0.85)"
+                : "0 18px 46px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,255,255,0.22)",
+              opacity: 0,
+              transformOrigin: anchorRight ? "right bottom" : "left bottom",
+            } as any,
+            alaGlassHostStyle,
+          ]}
+        >
+          <AlaGlassLayer
+            surface="liquid"
+            tint={isLight ? 0.16 : 0.20}
+            blur={3}
+            thickness={0.68}
+            saturation={1.9}
+            rimShine={isLight ? 0.85 : 0.72}
+            optics={{
+              tintColor: isLight ? "rgb(255, 255, 255)" : "rgb(18, 20, 30)",
+              refraction: 1.75,
+              dispersion: 0.26,
+            }}
+          />
+          <View style={styles.reactionRow}>
+            {PRIMARY_REACTIONS.map((emoji) => {
+              const selected = myReaction === emoji;
+              return (
+                <TouchableOpacity
+                  key={emoji}
+                  onPress={() => handleSelectReaction(emoji)}
+                  activeOpacity={0.72}
+                  style={[
+                    styles.reactionBtn,
+                    selected && {
+                      backgroundColor: isLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.22)",
+                    },
+                  ]}
+                >
+                  <Text style={styles.reactionEmoji}>{emoji}</Text>
+                </TouchableOpacity>
+              );
+            })}
+            <TouchableOpacity
+              onPress={() => setShowMoreReactions((v) => !v)}
+              activeOpacity={0.72}
+              style={[
+                styles.reactionPlusBtn,
+                {
+                  backgroundColor: isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.16)",
+                },
+              ]}
+            >
+              <Plus
+                size={16}
+                strokeWidth={2.2}
+                color={isLight ? "#1f2937" : "#f5f5f7"}
+                style={showMoreReactions ? ({ transform: "rotate(45deg)" } as any) : undefined}
+              />
+            </TouchableOpacity>
+          </View>
+          {showMoreReactions && (
+            <View style={[styles.reactionRow, { marginTop: 4, flexWrap: "wrap", justifyContent: "center" }]}>
+              {EXTRA_REACTIONS.map((emoji) => {
+                const selected = myReaction === emoji;
+                return (
+                  <TouchableOpacity
+                    key={emoji}
+                    onPress={() => handleSelectReaction(emoji)}
+                    activeOpacity={0.72}
+                    style={[
+                      styles.reactionBtn,
+                      { width: 34, height: 34 },
+                      selected && {
+                        backgroundColor: isLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.22)",
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 19 }}>{emoji}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
+        </View>
+      )}
+
       {/* Hidden exact-height measurer */}
       <View
         pointerEvents="none"
@@ -604,7 +1048,88 @@ export default function AlaContextMenu() {
         {renderMenuBody()}
       </View>
 
-      {/* Apple Liquid Glass Morphing Context Menu */}
+      {/* Sibling drop-shadow layer (unclipped by glass clip-path) */}
+      <View
+        ref={shadowRef}
+        pointerEvents="none"
+        style={[
+          styles.shadowLayer,
+          {
+            top: pos.y,
+            left: anchorRight ? undefined : pos.x,
+            right: anchorRight ? Math.max(14, (typeof window !== "undefined" ? window.innerWidth : 360) - pos.x - MENU_W) : undefined,
+            width: SEED_SIZE,
+            height: SEED_SIZE,
+            borderRadius: SEED_SIZE * 0.5,
+            opacity: 0,
+            boxShadow: isLight
+              ? "0 22px 54px rgba(0,0,0,0.18), 0 4px 14px rgba(0,0,0,0.08)"
+              : "0 24px 60px rgba(0,0,0,0.52), 0 4px 16px rgba(0,0,0,0.28)",
+            willChange: "width, height, border-radius, opacity",
+          } as any,
+        ]}
+      />
+
+      {/* Sibling TRUE GPU Liquid Glass layer (fixed size so displacement map generates ONCE!) */}
+      <View
+        ref={glassHostRef}
+        pointerEvents="none"
+        {...alaGlassHostProps}
+        style={[
+          styles.glassLayer,
+          {
+            top: pos.y,
+            left: anchorRight ? undefined : pos.x,
+            right: anchorRight ? Math.max(14, (typeof window !== "undefined" ? window.innerWidth : 360) - pos.x - MENU_W) : undefined,
+            width: MENU_W,
+            height: measuredH,
+            borderRadius: 24,
+            opacity: 0,
+            backgroundColor: isLight ? "rgba(255, 255, 255, 0.22)" : "rgba(18, 20, 28, 0.22)",
+            willChange: "opacity, clip-path",
+          } as any,
+          alaGlassHostStyle,
+        ]}
+      >
+        <AlaGlassLayer
+          surface="liquid"
+          tint={isLight ? 0.16 : 0.20}
+          blur={3}
+          thickness={0.62}
+          saturation={1.85}
+          rimShine={isLight ? 0.85 : 0.72}
+          optics={{
+            tintColor: isLight ? "rgb(255, 255, 255)" : "rgb(16, 18, 26)",
+            refraction: isLight ? 1.55 : 1.7,
+            dispersion: isLight ? 0.22 : 0.26,
+          }}
+        />
+      </View>
+
+      {/* Whisper-thin specular rim that tracks the morphing capsule */}
+      <View
+        ref={rimRef}
+        pointerEvents="none"
+        style={[
+          styles.rimLayer,
+          {
+            top: pos.y,
+            left: anchorRight ? undefined : pos.x,
+            right: anchorRight ? Math.max(14, (typeof window !== "undefined" ? window.innerWidth : 360) - pos.x - MENU_W) : undefined,
+            width: SEED_SIZE,
+            height: SEED_SIZE,
+            borderRadius: SEED_SIZE * 0.5,
+            opacity: 0,
+            borderColor: isLight ? "rgba(255,255,255,0.62)" : "rgba(255,255,255,0.22)",
+            boxShadow: isLight
+              ? "inset 0 1px 0 rgba(255,255,255,0.88), inset 0 -1px 0 rgba(255,255,255,0.28)"
+              : "inset 0 1px 0 rgba(255,255,255,0.28), inset 0 -1px 0 rgba(255,255,255,0.06)",
+            willChange: "width, height, border-radius, opacity",
+          } as any,
+        ]}
+      />
+
+      {/* Interactive Menu Content clipped to morphing capsule */}
       <View
         ref={cardRef}
         {...({ "data-ala-context-menu": "true" } as any)}
@@ -612,47 +1137,28 @@ export default function AlaContextMenu() {
           styles.menuCard,
           {
             top: pos.y,
-            left: pos.x,
+            left: anchorRight ? undefined : pos.x,
+            right: anchorRight ? Math.max(14, (typeof window !== "undefined" ? window.innerWidth : 360) - pos.x - MENU_W) : undefined,
             width: SEED_SIZE,
             height: SEED_SIZE,
             borderRadius: SEED_SIZE * 0.5,
-            backgroundColor: surfaceBg,
-            borderColor: borderCol,
-          },
-          Platform.OS === "web"
-            ? ({
-                backdropFilter: "blur(20px) saturate(180%) brightness(1.04)",
-                WebkitBackdropFilter: "blur(20px) saturate(180%) brightness(1.04)",
-                contain: "layout paint",
-                boxShadow: isLight
-                  ? "0 20px 50px rgba(0,0,0,0.18), inset 0 1px 0 rgba(255,255,255,0.82)"
-                  : "0 24px 60px rgba(0,0,0,0.52), 0 4px 16px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.16), inset 0 -1px 0 rgba(255,255,255,0.03)",
-                willChange: "width, height, border-radius, opacity",
-                opacity: 0,
-              } as any)
-            : null,
+            opacity: 0,
+            contain: "layout paint",
+            willChange: "width, height, border-radius, opacity",
+          } as any,
         ]}
       >
-        {Platform.OS === "web" && (
-          <View
-            pointerEvents="none"
-            style={[
-              StyleSheet.absoluteFill,
-              {
-                backgroundImage: isLight
-                  ? "linear-gradient(155deg, rgba(255,255,255,0.45) 0%, rgba(255,255,255,0) 55%)"
-                  : "linear-gradient(155deg, rgba(255,255,255,0.09) 0%, rgba(255,255,255,0.01) 34%, rgba(255,255,255,0) 65%)",
-              } as any,
-            ]}
-          />
-        )}
-
         <View
           ref={contentRef}
           style={[
             styles.contentWrap,
-            { width: MENU_W },
-            Platform.OS === "web" ? ({ opacity: 0, willChange: "opacity, transform, filter" } as any) : null,
+            {
+              width: MENU_W,
+              left: anchorRight ? undefined : 0,
+              right: anchorRight ? 0 : undefined,
+              opacity: 0,
+              willChange: "opacity, transform, filter",
+            } as any,
           ]}
         >
           {renderMenuBody()}
@@ -664,15 +1170,55 @@ export default function AlaContextMenu() {
 
 const styles = StyleSheet.create({
   overlay: {
-    position: (Platform.OS === "web" ? "fixed" : "absolute") as any,
+    position: "fixed" as any,
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
-    zIndex: 99999,
+    zIndex: 99995,
     elevation: 100,
-    backgroundColor: "rgba(0, 0, 0, 0.08)",
     ...(Platform.OS === "web" ? ({ touchAction: "none" } as any) : {}),
+  },
+  bubbleCloneWrap: {
+    position: "fixed" as any,
+    zIndex: 99998,
+    pointerEvents: "none" as any,
+  },
+  bubbleCloneBox: {
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+  },
+  reactionPill: {
+    position: "fixed" as any,
+    zIndex: 100002,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    overflow: "hidden",
+  },
+  reactionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+  },
+  reactionBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
+    ...(Platform.OS === "web" ? ({ cursor: "pointer", transition: "transform 0.14s ease, background-color 0.14s ease" } as any) : {}),
+  },
+  reactionEmoji: {
+    fontSize: 22,
+  },
+  reactionPlusBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
+    marginLeft: 2,
+    ...(Platform.OS === "web" ? ({ cursor: "pointer" } as any) : {}),
   },
   measurer: {
     position: "fixed" as any,
@@ -682,21 +1228,31 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 8,
   },
-  menuCard: {
-    position: (Platform.OS === "web" ? "fixed" : "absolute") as any,
+  shadowLayer: {
+    position: "fixed" as any,
+    zIndex: 99997,
+    backgroundColor: "transparent",
+  },
+  glassLayer: {
+    position: "fixed" as any,
+    zIndex: 99999,
+    overflow: "hidden",
+  },
+  rimLayer: {
+    position: "fixed" as any,
+    zIndex: 100001,
     borderWidth: 1,
+  },
+  menuCard: {
+    position: "fixed" as any,
     overflow: "hidden",
     zIndex: 100000,
     elevation: 101,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 18 },
-    shadowOpacity: 0.42,
-    shadowRadius: 34,
+    backgroundColor: "transparent",
   } as any,
   contentWrap: {
     position: "absolute",
     top: 0,
-    left: 0,
     paddingVertical: 8,
     paddingHorizontal: 8,
   },
@@ -721,6 +1277,9 @@ const styles = StyleSheet.create({
     fontFamily: "Josefin Sans",
     letterSpacing: 0.1,
   },
+  darkTextShadow: {
+    textShadow: "0 1px 6px rgba(0,0,0,0.40)",
+  } as any,
   divider: {
     height: StyleSheet.hairlineWidth,
     marginVertical: 5,

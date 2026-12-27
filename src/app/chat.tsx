@@ -1891,25 +1891,116 @@ export default function ChatScreen() {
   }, [isDesktop]);
 
   // Listen for context menu resolution requests from AlaContextMenu
+  // Message Reactions State (synced via app_settings + Realtime broadcast)
+  const [reactionsMap, setReactionsMap] = useState<Record<string, Record<string, string>>>({});
+  const reactionsMapRef = useRef<Record<string, Record<string, string>>>({});
+  reactionsMapRef.current = reactionsMap;
+
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    const cacheKey = `chat_${id}_reactions`;
+    AsyncStorage.getItem(cacheKey)
+      .then((raw) => {
+        if (!active || !raw) return;
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === "object") setReactionsMap(parsed);
+        } catch {}
+      })
+      .catch(() => {});
+
+    supabase
+      .from("app_settings")
+      .select("value")
+      .eq("key", `reactions_chat_${id}`)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!active || !data?.value || typeof data.value !== "object") return;
+        setReactionsMap(data.value as Record<string, Record<string, string>>);
+        AsyncStorage.setItem(cacheKey, JSON.stringify(data.value)).catch(() => {});
+      });
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  const handleReactToMessage = useCallback(
+    async (msgId: string, emoji: string) => {
+      if (!msgId || !id || !user?.id) return;
+      const prevMap = reactionsMapRef.current;
+      const prevForMsg = { ...(prevMap[msgId] || {}) };
+      const currentEmoji = prevForMsg[user.id] || "";
+      const nextEmoji = currentEmoji === emoji ? "" : emoji;
+
+      if (nextEmoji) {
+        prevForMsg[user.id] = nextEmoji;
+      } else {
+        delete prevForMsg[user.id];
+      }
+
+      const nextMap: Record<string, Record<string, string>> = { ...prevMap };
+      if (Object.keys(prevForMsg).length > 0) {
+        nextMap[msgId] = prevForMsg;
+      } else {
+        delete nextMap[msgId];
+      }
+
+      reactionsMapRef.current = nextMap;
+      setReactionsMap(nextMap);
+      AsyncStorage.setItem(`chat_${id}_reactions`, JSON.stringify(nextMap)).catch(() => {});
+
+      if (typingChannelRef.current) {
+        try {
+          typingChannelRef.current.send({
+            type: "broadcast",
+            event: "reaction_sync",
+            payload: { msgId, userId: user.id, emoji: nextEmoji, sender_id: user.id },
+          });
+        } catch {}
+      }
+
+      try {
+        await supabase
+          .from("app_settings")
+          .upsert({ key: `reactions_chat_${id}`, value: nextMap }, { onConflict: "key" });
+      } catch (err) {
+        console.warn("Reaction persist failed:", err);
+      }
+    },
+    [id, user?.id]
+  );
+
+  // Listen for context menu resolution & reaction requests from AlaContextMenu
   useEffect(() => {
     if (Platform.OS !== "web" || typeof window === "undefined") return;
 
     const handleResolveMsg = (e: any) => {
-      const { x, y, msgId } = e.detail || {};
+      const { x, y, msgId, rect } = e.detail || {};
       if (!msgId) return;
       const targetMsg = messages.find((m) => m.id === msgId || m.client_id === msgId);
       if (targetMsg) {
+        const myRx = user?.id ? reactionsMapRef.current[targetMsg.id]?.[user.id] || "" : "";
         window.dispatchEvent(
           new CustomEvent("open_ala_context_menu", {
-            detail: { x, y, type: "message", item: targetMsg, isGroup },
+            detail: { x, y, type: "message", item: targetMsg, isGroup, rect, myReaction: myRx },
           })
         );
       }
     };
 
+    const handleReactEvent = (e: any) => {
+      const { msgId, emoji } = e.detail || {};
+      if (msgId && emoji) handleReactToMessage(msgId, emoji);
+    };
+
     window.addEventListener("resolve_and_open_msg_context_menu" as any, handleResolveMsg);
-    return () => window.removeEventListener("resolve_and_open_msg_context_menu" as any, handleResolveMsg);
-  }, [messages, isGroup]);
+    window.addEventListener("ala_message_react" as any, handleReactEvent);
+    return () => {
+      window.removeEventListener("resolve_and_open_msg_context_menu" as any, handleResolveMsg);
+      window.removeEventListener("ala_message_react" as any, handleReactEvent);
+    };
+  }, [messages, isGroup, user?.id, handleReactToMessage]);
 
   const formatMsg = useCallback((msg: any): Message => {
     const rawTs = msg.created_at ? new Date(msg.created_at).getTime() : Date.now();
@@ -1990,7 +2081,6 @@ export default function ChatScreen() {
             .eq("chat_id", id)
             .lt("created_at", oldestTime)
             .gte("created_at", targetMsg.created_at)
-            .neq("type", "deleted")
             .order("created_at", { ascending: false });
 
           // Also fetch 15 older messages past the target message for scroll context
@@ -1999,7 +2089,6 @@ export default function ChatScreen() {
             .select("id, content, type, created_at, sender_id, reply_to_id, reply_to_content, reply_to_sender, custom_font, profiles(username, avatar_url)")
             .eq("chat_id", id)
             .lt("created_at", targetMsg.created_at)
-            .neq("type", "deleted")
             .order("created_at", { ascending: false })
             .limit(15);
 
@@ -2008,6 +2097,13 @@ export default function ChatScreen() {
           const seenIds = new Set<string>();
           const allFetched = rawCombined.filter((r: any) => {
             if (!r?.id || seenIds.has(r.id)) return false;
+            if (
+              r.type === "deleted" ||
+              r.type === "alert" ||
+              r.type === "msg_edit" ||
+              r.type === "wallpaper_deck" ||
+              r.type === "chat_avatar"
+            ) return false;
             seenIds.add(r.id);
             return true;
           });
@@ -2107,10 +2203,8 @@ export default function ChatScreen() {
           .select("id, content, created_at, type")
           .eq("chat_id", id)
           .ilike("content", `%${safeQ}%`)
-          .neq("type", "deleted")
-          .neq("type", "alert")
           .order("created_at", { ascending: false })
-          .limit(200);
+          .limit(120);
 
         if (reqId !== searchReqIdRef.current) return;
 
@@ -2121,7 +2215,16 @@ export default function ChatScreen() {
 
         if (data) {
           const dbMatches = data
-            .filter((d: any) => d.type !== "system" && d.content)
+            .filter(
+              (d: any) =>
+                d.type !== "system" &&
+                d.type !== "alert" &&
+                d.type !== "deleted" &&
+                d.type !== "msg_edit" &&
+                d.type !== "wallpaper_deck" &&
+                d.type !== "chat_avatar" &&
+                d.content
+            )
             .map((d: any) => ({
               id: d.id,
               text: typeof d.content === "string" ? d.content : JSON.stringify(d.content || ""),
@@ -3194,6 +3297,26 @@ export default function ChatScreen() {
             }),
           };
           AsyncStorage.setItem(`chat_${id}_settings`, JSON.stringify(next)).catch(() => {});
+          return next;
+        });
+      })
+      .on("broadcast", { event: "reaction_sync" }, (payload: any) => {
+        const p = payload?.payload;
+        if (!p || p.sender_id === user.id || !p.msgId || !p.userId) return;
+        setReactionsMap((prev) => {
+          const nextForMsg = { ...(prev[p.msgId] || {}) };
+          if (p.emoji) {
+            nextForMsg[p.userId] = p.emoji;
+          } else {
+            delete nextForMsg[p.userId];
+          }
+          const next = { ...prev };
+          if (Object.keys(nextForMsg).length > 0) {
+            next[p.msgId] = nextForMsg;
+          } else {
+            delete next[p.msgId];
+          }
+          AsyncStorage.setItem(`chat_${id}_reactions`, JSON.stringify(next)).catch(() => {});
           return next;
         });
       })
@@ -4898,13 +5021,16 @@ export default function ChatScreen() {
         chatAvatars={chatAvatars}
         isDesktop={isDesktop}
         chatBlurTargetRef={chatBlurTargetRef}
+        msgReactions={reactionsMap[item.id] || null}
+        currentUserId={user?.id || ""}
+        onReactToMessage={handleReactToMessage}
       />
     );
-  }, [messages, targetUser, chatSettings, isGroup, handleApplyWallpaper, deleteMessage, finalizeDeleteMessage, deletingMsgIds, handlePinMessage, highlightedMsgId, scrollToAndHighlightMessage, chatAvatars, isAmoled, styles, theme, isDesktop]);
+  }, [messages, targetUser, chatSettings, isGroup, handleApplyWallpaper, deleteMessage, finalizeDeleteMessage, deletingMsgIds, handlePinMessage, highlightedMsgId, scrollToAndHighlightMessage, chatAvatars, isAmoled, styles, theme, isDesktop, reactionsMap, user?.id, handleReactToMessage]);
 
   const listExtraData = useMemo(
-    () => ({ deletingMsgIds, highlightedMsgId, partnerLastReadAt: targetUser?.last_read_at || null }),
-    [deletingMsgIds, highlightedMsgId, targetUser?.last_read_at]
+    () => ({ deletingMsgIds, highlightedMsgId, reactionsMap, partnerLastReadAt: targetUser?.last_read_at || null }),
+    [deletingMsgIds, highlightedMsgId, reactionsMap, targetUser?.last_read_at]
   );
 
   const screenRadius = (styles.container as any)?.borderRadius ?? theme.screenRadius ?? 0;
@@ -8329,7 +8455,7 @@ const SnappyCheckmark = React.memo(({ isRead, isAmoled, theme, styles }: any) =>
 });
 
 // --- MessageRow Component for Animations & Gradients ---
-const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, isGroup, isDesktop, setReplyingTo, setEditingMsgId, setInputText, deleteMessage, isDeleting, onFinishDelete, handleApplyWallpaper, setSettingsVisible, setImageViewerUrl, setPdfViewerUrl, setPdfViewerTitle, handlePinMessage, isAmoled, styles, theme, isHighlighted, onScrollToMessage, chatAvatars, chatBlurTargetRef }: any) => {
+const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, isGroup, isDesktop, setReplyingTo, setEditingMsgId, setInputText, deleteMessage, isDeleting, onFinishDelete, handleApplyWallpaper, setSettingsVisible, setImageViewerUrl, setPdfViewerUrl, setPdfViewerTitle, handlePinMessage, isAmoled, styles, theme, isHighlighted, onScrollToMessage, chatAvatars, chatBlurTargetRef, msgReactions, currentUserId, onReactToMessage }: any) => {
   if (item.type === "wallpaper_deck" || item.type === "chat_avatar" || item.type === "msg_edit") return null;
 
   const { ref: dissolveRef, dissolving, dissolve } = useDissolve();
@@ -9122,15 +9248,38 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
     );
   };
 
+  const getBubbleRect = () => {
+    if (Platform.OS !== "web" || typeof document === "undefined") return null;
+    try {
+      const el = document.querySelector(`[data-msg-id="${item.id}"], [data-msgid="${item.id}"]`) as HTMLElement | null;
+      if (!el) return null;
+      const dr = el.getBoundingClientRect();
+      return { top: dr.top, left: dr.left, width: dr.width, height: dr.height };
+    } catch {
+      return null;
+    }
+  };
+
   const handleBubbleContextMenu = (e: any) => {
     if (Platform.OS === "web" && typeof window !== "undefined") {
       e?.preventDefault?.();
       e?.stopPropagation?.();
       const clientX = e?.clientX ?? (window.innerWidth / 2 - 110);
       const clientY = e?.clientY ?? (window.innerHeight / 2 - 120);
+      const myRx = currentUserId && msgReactions ? msgReactions[currentUserId] || "" : "";
       window.dispatchEvent(
         new CustomEvent("open_ala_context_menu", {
-          detail: { x: clientX, y: clientY, type: "message", item, isGroup },
+          detail: {
+            x: clientX,
+            y: clientY,
+            type: "message",
+            item,
+            isGroup,
+            rect: getBubbleRect(),
+            myReaction: myRx,
+            bubbleBg: tailFillColor,
+            bubbleTextColor: isLove ? "#ffffff" : bubbleTextColor,
+          },
         })
       );
     }
@@ -9152,9 +9301,20 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
         if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(25);
       } catch {}
 
+      const myRx = currentUserId && msgReactions ? msgReactions[currentUserId] || "" : "";
       window.dispatchEvent(
         new CustomEvent("open_ala_context_menu", {
-          detail: { x, y, type: "message", item, isGroup },
+          detail: {
+            x,
+            y,
+            type: "message",
+            item,
+            isGroup,
+            rect: getBubbleRect(),
+            myReaction: myRx,
+            bubbleBg: tailFillColor,
+            bubbleTextColor: isLove ? "#ffffff" : bubbleTextColor,
+          },
         })
       );
     }
@@ -9397,7 +9557,80 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
             </View>
           )}
           {((item.type !== "text" && item.type !== "document" && item.type !== "file") || isSingleEmoji) && !!item.type && !item.isMe && showMeta && <Text style={[styles.timeText, { alignSelf: "flex-start", marginTop: 4 }]}>{displayTime}</Text>}
-          
+
+          {msgReactions && Object.keys(msgReactions).length > 0 && (() => {
+            const grouped: Record<string, { count: number; mine: boolean }> = {};
+            for (const [uid, em] of Object.entries(msgReactions)) {
+              if (!em || typeof em !== "string") continue;
+              if (!grouped[em]) grouped[em] = { count: 0, mine: false };
+              grouped[em].count += 1;
+              if (uid === currentUserId) grouped[em].mine = true;
+            }
+            const entries = Object.entries(grouped);
+            if (entries.length === 0) return null;
+            return (
+              <View
+                style={{
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  gap: 4,
+                  marginTop: -6,
+                  marginBottom: 2,
+                  alignSelf: item.isMe ? "flex-end" : "flex-start",
+                  zIndex: 6,
+                }}
+              >
+                {entries.map(([emoji, info]) => (
+                  <TouchableOpacity
+                    key={emoji}
+                    activeOpacity={0.75}
+                    onPress={(e: any) => {
+                      e?.stopPropagation?.();
+                      onReactToMessage?.(item.id, emoji);
+                    }}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 3,
+                      paddingHorizontal: 7,
+                      paddingVertical: 2,
+                      borderRadius: 999,
+                      backgroundColor: info.mine
+                        ? (isAmoled ? "rgba(255,255,255,0.22)" : "rgba(88, 101, 242, 0.28)")
+                        : (isAmoled ? "rgba(28, 28, 32, 0.92)" : (theme.id === "light" || theme.id === "pink" ? "rgba(255,255,255,0.92)" : "rgba(32, 34, 42, 0.92)")),
+                      borderWidth: 1,
+                      borderColor: info.mine
+                        ? (theme.accent || "rgba(255,255,255,0.4)")
+                        : (theme.id === "light" ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.14)"),
+                      ...(Platform.OS === "web"
+                        ? ({
+                            backdropFilter: "blur(10px)",
+                            WebkitBackdropFilter: "blur(10px)",
+                            boxShadow: "0 2px 8px rgba(0,0,0,0.22)",
+                            cursor: "pointer",
+                          } as any)
+                        : {}),
+                    }}
+                  >
+                    <Text style={{ fontSize: 13 }}>{emoji}</Text>
+                    {info.count > 1 && (
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: "600",
+                          fontFamily: "Josefin Sans",
+                          color: theme.id === "light" && !info.mine ? "#111827" : "#f5f5f7",
+                        }}
+                      >
+                        {info.count}
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                ))}
+              </View>
+            );
+          })()}
+
           {isHovered && (
             <MessageHoverActions
               item={item}
@@ -9434,6 +9667,7 @@ const areMessageRowsEqual = (prev: any, next: any) => {
 
   if (prev.isHighlighted !== next.isHighlighted) return false;
   if (prev.isDeleting !== next.isDeleting) return false;
+  if (prev.msgReactions !== next.msgReactions) return false;
 
   if (prev.isAmoled !== next.isAmoled) return false;
   if (prev.theme?.id !== next.theme?.id) return false;

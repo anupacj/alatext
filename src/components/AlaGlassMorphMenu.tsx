@@ -9,6 +9,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { MoreVertical } from "lucide-react-native";
+import { AlaGlassLayer, alaGlassHostProps, alaGlassHostStyle } from "./AlaLiquidGlass";
 import {
   MENU_PHYSICS,
   MENU_SPRINGS,
@@ -44,13 +45,15 @@ export type AlaGlassMorphMenuProps = {
 };
 
 /**
- * Apple iOS 26 / bilalgursen/liquid-glass Menu using the EXACT `MENU` multi-spring physics
- * from `engine.ts` (Glass HQ's liquid-glass 0.0.2):
- * - Separate `reach` / `size` vertical and horizontal springs (leading edge overshoots and settles)
- * - Pill corners hold until pace 0.55, easing to 24px by 0.85
- * - Trigger icon fades with 3px blur between 0.01–0.12
- * - Content emerges from 8px blur & 1.22x zoom (0.30–0.70 opacity, 0.45–1.00 zoom)
- * - Close fades content in 120ms and collapses glass smoothly in ~0.42s
+ * Apple iOS 26 / bilalgursen/liquid-glass Menu using:
+ * 1. TRUE GPU Snell's Law capsule refraction via sibling `<AlaGlassLayer />`
+ *    (zero Backdrop Root isolation, zero SVG displacement map regeneration mid-spring!)
+ * 2. EXACT `MENU` multi-spring physics from `engine.ts` (Glass HQ's liquid-glass 0.0.2):
+ *    - Separate `reach` / `size` vertical and horizontal springs (leading edge overshoots and settles)
+ *    - Pill corners hold until pace 0.55, easing to 24px by 0.85
+ *    - Trigger icon fades with 3px blur between 0.01–0.12
+ *    - Content emerges from 8px blur & 1.22x zoom (0.30–0.70 opacity, 0.45–1.00 zoom)
+ *    - Close fades content in 120ms and collapses glass smoothly in ~0.42s
  */
 export default function AlaGlassMorphMenu({
   open,
@@ -69,6 +72,9 @@ export default function AlaGlassMorphMenu({
   const [measuredH, setMeasuredH] = useState(Math.max(140, items.length * 46 + 16));
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
+  const glassHostRef = useRef<any>(null);
+  const shadowRef = useRef<any>(null);
+  const rimRef = useRef<any>(null);
   const panelRef = useRef<any>(null);
   const contentRef = useRef<any>(null);
   const ghostRef = useRef<any>(null);
@@ -137,7 +143,6 @@ export default function AlaGlassMorphMenu({
         stepSpring(st.pace, 1, MENU_SPRINGS.openPace, dt);
         stepSpring(st.h, targetH, MENU_SPRINGS.size, dt);
         stepSpring(st.w, menuWidth, MENU_SPRINGS.sizeAcross, dt);
-        // Subtle throw overshoot of the leading edges matching MENU.reach & MENU.reachAcross
         stepSpring(st.offsetY, 1, MENU_SPRINGS.reach, dt);
         stepSpring(st.offsetX, 1, MENU_SPRINGS.reachAcross, dt);
       } else {
@@ -154,17 +159,46 @@ export default function AlaGlassMorphMenu({
       const curW = Math.max(buttonSize * 0.9, st.w.x + Math.max(0, throwX));
       const curH = Math.max(buttonSize * 0.9, st.h.x + Math.max(0, throwY));
 
-      // Keep corners pill-round until pace reaches roundFrom (0.55), then ease to 24px by 0.85
       const roundT = smoothRange(p, MENU_PHYSICS.roundFrom, MENU_PHYSICS.roundUntil);
       const pillRadius = Math.min(curW, curH) * MENU_PHYSICS.round;
       const curR = lerp(pillRadius, 24, roundT);
+      const opGlass = clamp01(p * 3.8);
+
+      // Clip the fixed-size sibling GPU Liquid Glass layer from top-right anchor
+      const leftClip = Math.max(0, menuWidth - curW);
+      const bottomClip = Math.max(0, targetH - curH);
+      const clipStr = `inset(0px 0px ${bottomClip.toFixed(1)}px ${leftClip.toFixed(1)}px round ${curR.toFixed(1)}px)`;
+
+      const glassNode = glassHostRef.current as HTMLElement | null;
+      if (glassNode?.style) {
+        glassNode.style.setProperty("--lg-clip", clipStr);
+        glassNode.style.clipPath = clipStr;
+        (glassNode.style as any).webkitClipPath = clipStr;
+        glassNode.style.opacity = `${opGlass.toFixed(3)}`;
+      }
+
+      const shadowNode = shadowRef.current as HTMLElement | null;
+      if (shadowNode?.style) {
+        shadowNode.style.width = `${curW.toFixed(1)}px`;
+        shadowNode.style.height = `${curH.toFixed(1)}px`;
+        shadowNode.style.borderRadius = `${curR.toFixed(1)}px`;
+        shadowNode.style.opacity = `${opGlass.toFixed(3)}`;
+      }
+
+      const rimNode = rimRef.current as HTMLElement | null;
+      if (rimNode?.style) {
+        rimNode.style.width = `${curW.toFixed(1)}px`;
+        rimNode.style.height = `${curH.toFixed(1)}px`;
+        rimNode.style.borderRadius = `${curR.toFixed(1)}px`;
+        rimNode.style.opacity = `${opGlass.toFixed(3)}`;
+      }
 
       const panelNode = panelRef.current as HTMLElement | null;
       if (panelNode?.style) {
         panelNode.style.width = `${curW.toFixed(1)}px`;
         panelNode.style.height = `${curH.toFixed(1)}px`;
         panelNode.style.borderRadius = `${curR.toFixed(1)}px`;
-        panelNode.style.opacity = `${clamp01(p * 3.8).toFixed(3)}`;
+        panelNode.style.opacity = `${opGlass.toFixed(3)}`;
       }
 
       const ghostNode = ghostRef.current as HTMLElement | null;
@@ -218,12 +252,12 @@ export default function AlaGlassMorphMenu({
 
   if (!mounted) return null;
 
-  const surfaceBg = isDark ? "rgba(28, 28, 32, 0.80)" : "rgba(248, 248, 252, 0.88)";
-  const borderCol = isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(0, 0, 0, 0.08)";
+  const isWeb = Platform.OS === "web";
   const textCol = isDark ? "#f5f5f7" : "#111827";
-  const subCol = isDark ? "rgba(255,255,255,0.52)" : "rgba(0,0,0,0.5)";
-  const hoverBg = isDark ? "rgba(255,255,255,0.09)" : "rgba(0,0,0,0.05)";
-  const dividerCol = isDark ? "rgba(255,255,255,0.09)" : "rgba(0,0,0,0.08)";
+  const subCol = isDark ? "rgba(255,255,255,0.58)" : "rgba(0,0,0,0.55)";
+  const hoverBg = isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.07)";
+  const dividerCol = isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.09)";
+  const nativeBg = isDark ? "rgba(28, 28, 34, 0.88)" : "rgba(248, 248, 252, 0.92)";
 
   return (
     <>
@@ -255,7 +289,91 @@ export default function AlaGlassMorphMenu({
         ))}
       </View>
 
-      {/* Morphing Liquid Glass Menu Panel */}
+      {/* Sibling drop-shadow layer (not clipped by glass clip-path) */}
+      {isWeb && (
+        <View
+          ref={shadowRef}
+          pointerEvents="none"
+          style={[
+            styles.shadowLayer,
+            {
+              top,
+              right,
+              width: buttonSize,
+              height: buttonSize,
+              borderRadius: buttonSize * 0.5,
+              opacity: 0,
+              boxShadow: isDark
+                ? "0 22px 54px rgba(0,0,0,0.48), 0 4px 16px rgba(0,0,0,0.26)"
+                : "0 18px 46px rgba(0,0,0,0.18), 0 4px 12px rgba(0,0,0,0.08)",
+              willChange: "width, height, border-radius, opacity",
+            } as any,
+          ]}
+        />
+      )}
+
+      {/* Sibling TRUE GPU Liquid Glass layer (fixed size so displacement map is generated ONCE!) */}
+      {isWeb && (
+        <View
+          ref={glassHostRef}
+          pointerEvents="none"
+          {...alaGlassHostProps}
+          style={[
+            styles.glassLayer,
+            {
+              top,
+              right,
+              width: menuWidth,
+              height: measuredH,
+              borderRadius: 24,
+              opacity: 0,
+              backgroundColor: isDark ? "rgba(18, 20, 28, 0.22)" : "rgba(255, 255, 255, 0.22)",
+              willChange: "opacity, clip-path",
+            } as any,
+            alaGlassHostStyle,
+          ]}
+        >
+          <AlaGlassLayer
+            surface="liquid"
+            tint={isDark ? 0.20 : 0.16}
+            blur={3}
+            thickness={0.62}
+            saturation={1.85}
+            rimShine={isDark ? 0.72 : 0.85}
+            optics={{
+              tintColor: isDark ? "rgb(16, 18, 26)" : "rgb(255, 255, 255)",
+              refraction: isDark ? 1.7 : 1.55,
+              dispersion: isDark ? 0.26 : 0.22,
+            }}
+          />
+        </View>
+      )}
+
+      {/* Crisp whisper-thin specular rim that tracks the morphing capsule */}
+      {isWeb && (
+        <View
+          ref={rimRef}
+          pointerEvents="none"
+          style={[
+            styles.rimLayer,
+            {
+              top,
+              right,
+              width: buttonSize,
+              height: buttonSize,
+              borderRadius: buttonSize * 0.5,
+              opacity: 0,
+              borderColor: isDark ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.62)",
+              boxShadow: isDark
+                ? "inset 0 1px 0 rgba(255,255,255,0.28), inset 0 -1px 0 rgba(255,255,255,0.06)"
+                : "inset 0 1px 0 rgba(255,255,255,0.88), inset 0 -1px 0 rgba(255,255,255,0.28)",
+              willChange: "width, height, border-radius, opacity",
+            } as any,
+          ]}
+        />
+      )}
+
+      {/* Interactive content panel clipped to the morphing capsule */}
       <View
         ref={panelRef}
         style={[
@@ -263,20 +381,16 @@ export default function AlaGlassMorphMenu({
           {
             top,
             right,
-            width: open ? buttonSize : menuWidth,
-            height: open ? buttonSize : measuredH,
-            borderRadius: open ? buttonSize * 0.5 : 24,
-            backgroundColor: surfaceBg,
-            borderColor: borderCol,
+            width: isWeb ? buttonSize : menuWidth,
+            height: isWeb ? buttonSize : measuredH,
+            borderRadius: isWeb ? buttonSize * 0.5 : 24,
+            backgroundColor: isWeb ? "transparent" : nativeBg,
+            borderWidth: isWeb ? 0 : 1,
+            borderColor: isDark ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.08)",
           },
-          Platform.OS === "web"
+          isWeb
             ? ({
-                backdropFilter: "blur(20px) saturate(180%) brightness(1.04)",
-                WebkitBackdropFilter: "blur(20px) saturate(180%) brightness(1.04)",
                 contain: "layout paint",
-                boxShadow: isDark
-                  ? "0 24px 60px rgba(0,0,0,0.52), 0 4px 16px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.16), inset 0 -1px 0 rgba(255,255,255,0.03)"
-                  : "0 20px 50px rgba(0,0,0,0.18), inset 0 1px 0 rgba(255,255,255,0.8)",
                 willChange: "width, height, border-radius, opacity",
                 opacity: 0,
               } as any)
@@ -284,20 +398,6 @@ export default function AlaGlassMorphMenu({
           style,
         ]}
       >
-        {Platform.OS === "web" && (
-          <View
-            pointerEvents="none"
-            style={[
-              StyleSheet.absoluteFill,
-              {
-                backgroundImage: isDark
-                  ? "linear-gradient(155deg, rgba(255,255,255,0.09) 0%, rgba(255,255,255,0.01) 34%, rgba(255,255,255,0) 65%)"
-                  : "linear-gradient(155deg, rgba(255,255,255,0.45) 0%, rgba(255,255,255,0) 55%)",
-              } as any,
-            ]}
-          />
-        )}
-
         {showMorphIcon && (
           <View
             ref={ghostRef}
@@ -313,7 +413,7 @@ export default function AlaGlassMorphMenu({
           style={[
             styles.itemsContainer,
             { width: menuWidth },
-            Platform.OS === "web" ? ({ opacity: 0, willChange: "opacity, transform, filter" } as any) : null,
+            isWeb ? ({ opacity: 0, willChange: "opacity, transform, filter" } as any) : null,
           ]}
         >
           {items.map((item) => {
@@ -328,12 +428,12 @@ export default function AlaGlassMorphMenu({
                   style={[
                     styles.item,
                     isHovered && { backgroundColor: hoverBg },
-                    Platform.OS === "web"
+                    isWeb
                       ? ({ cursor: "pointer", transition: "background-color 0.14s ease" } as any)
                       : null,
                   ]}
                   activeOpacity={0.68}
-                  {...(Platform.OS === "web"
+                  {...(isWeb
                     ? ({
                         onMouseEnter: () => setHoveredId(item.id),
                         onMouseLeave: () => setHoveredId((prev) => (prev === item.id ? null : prev)),
@@ -346,7 +446,14 @@ export default function AlaGlassMorphMenu({
                 >
                   <View style={styles.iconSlot}>{item.icon}</View>
                   <View style={{ flex: 1 }}>
-                    <Text style={[styles.itemLabel, { color: labelColor }]} numberOfLines={1}>
+                    <Text
+                      style={[
+                        styles.itemLabel,
+                        { color: labelColor },
+                        isWeb && isDark ? ({ textShadow: "0 1px 6px rgba(0,0,0,0.38)" } as any) : null,
+                      ]}
+                      numberOfLines={1}
+                    >
                       {item.label}
                     </Text>
                     {item.subtitle ? (
@@ -366,16 +473,25 @@ export default function AlaGlassMorphMenu({
 }
 
 const styles = StyleSheet.create({
+  shadowLayer: {
+    position: "absolute",
+    zIndex: 9993,
+    backgroundColor: "transparent",
+  },
+  glassLayer: {
+    position: "absolute",
+    zIndex: 9994,
+    overflow: "hidden",
+  },
+  rimLayer: {
+    position: "absolute",
+    zIndex: 9996,
+    borderWidth: 1,
+  },
   panel: {
     position: "absolute",
     zIndex: 9995,
-    borderWidth: 1,
     overflow: "hidden",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 18 },
-    shadowOpacity: 0.42,
-    shadowRadius: 34,
-    elevation: 18,
   },
   measurer: {
     position: "absolute",

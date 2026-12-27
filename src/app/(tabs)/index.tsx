@@ -668,17 +668,27 @@ export default function Home() {
           .select("id, chat_id, content, created_at, type")
           .in("chat_id", chatIds)
           .ilike("content", `%${safeQ}%`)
-          .neq("type", "deleted")
-          .neq("type", "alert")
           .order("created_at", { ascending: false })
-          .limit(40);
+          .limit(60);
         if (!cancelled) {
           if (error) {
             console.warn("Sitewide message search failed:", error.message);
             setGlobalMsgMatches([]);
           } else {
             setGlobalMsgMatches(
-              (data || []).filter((m: any) => m.type !== "system" && typeof m.content === "string" && m.content.trim())
+              (data || [])
+                .filter(
+                  (m: any) =>
+                    m.type !== "system" &&
+                    m.type !== "alert" &&
+                    m.type !== "deleted" &&
+                    m.type !== "msg_edit" &&
+                    m.type !== "wallpaper_deck" &&
+                    m.type !== "chat_avatar" &&
+                    typeof m.content === "string" &&
+                    m.content.trim()
+                )
+                .slice(0, 40)
             );
           }
         }
