@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import {
   View,
   Text,
@@ -105,6 +105,8 @@ export default function AlaContextMenu() {
 
   const backdropRef = useRef<any>(null);
   const bubbleRef = useRef<any>(null);
+  const clonedHostRef = useRef<HTMLDivElement | null>(null);
+  const clonedDomRef = useRef<HTMLElement | null>(null);
   const reactionRef = useRef<any>(null);
   const glassHostRef = useRef<any>(null);
   const shadowRef = useRef<any>(null);
@@ -234,12 +236,79 @@ export default function AlaContextMenu() {
       setActualBubbleH(0);
 
       if (type === "message" && rect && rect.width > 0 && rect.height > 0) {
-        const calc = computeMessageStack(rect, item, estH);
+        // Capture a 100% pixel-identical DOM clone of the REAL message bubble before mounting
+        clonedDomRef.current = null;
+        let adjustedRect: BubbleRect = rect;
+        if (Platform.OS === "web" && typeof document !== "undefined" && item?.id) {
+          try {
+            const origEl = document.querySelector(
+              `[data-msg-id="${item.id}"], [data-msgid="${item.id}"]`
+            ) as HTMLElement | null;
+            if (origEl) {
+              const rxChild = origEl.querySelector("[data-msg-reactions]") as HTMLElement | null;
+              const origR = origEl.getBoundingClientRect();
+              const rxH = rxChild ? Math.max(0, rxChild.getBoundingClientRect().height - 4) : 0;
+              adjustedRect = {
+                top: origR.top,
+                left: origR.left,
+                width: origR.width,
+                height: Math.max(24, origR.height - rxH),
+              };
+
+              const clone = origEl.cloneNode(true) as HTMLElement;
+              clone
+                .querySelectorAll("[data-hover-actions], [data-msg-reactions], [data-msg-highlight]")
+                .forEach((n) => n.remove());
+              clone.removeAttribute("data-msg-id");
+              clone.removeAttribute("data-msgid");
+              clone.querySelectorAll("[data-msg-id], [data-msgid]").forEach((n) => {
+                n.removeAttribute("data-msg-id");
+                n.removeAttribute("data-msgid");
+              });
+
+              clone.style.margin = "0";
+              clone.style.marginLeft = "0";
+              clone.style.marginRight = "0";
+              clone.style.marginTop = "0";
+              clone.style.marginBottom = "0";
+              clone.style.padding = "0";
+              clone.style.position = "relative";
+              clone.style.top = "0";
+              clone.style.left = "0";
+              clone.style.right = "auto";
+              clone.style.bottom = "auto";
+              clone.style.transform = "none";
+              clone.style.opacity = "1";
+              clone.style.pointerEvents = "none";
+              clone.style.width = `${origR.width}px`;
+              clone.style.maxWidth = `${origR.width}px`;
+              clone.style.overflow = "visible";
+
+              // Keep any animated webm/mp4 video stickers & videos smoothly playing
+              clone.querySelectorAll("video").forEach((v) => {
+                v.muted = true;
+                v.loop = true;
+                v.playsInline = true;
+                v.setAttribute("muted", "");
+                v.setAttribute("loop", "");
+                v.setAttribute("playsinline", "");
+                try {
+                  v.play().catch(() => {});
+                } catch {}
+              });
+
+              clonedDomRef.current = clone;
+            }
+          } catch {}
+        }
+
+        const calc = computeMessageStack(adjustedRect, item, estH);
         setAnchorRight(calc.isRightAligned);
         setBubbleLayout(calc.bubbleLayout);
         setReactionPos(calc.reactionPos);
         setPos(calc.menuPos);
       } else {
+        clonedDomRef.current = null;
         setAnchorRight(false);
         setBubbleLayout(null);
         setReactionPos(null);
@@ -255,6 +324,25 @@ export default function AlaContextMenu() {
     },
     [computeMessageStack]
   );
+
+  // Mount exact DOM clone synchronously before first paint (zero flicker!)
+  useLayoutEffect(() => {
+    if (!mounted || !isOpen || menuType !== "message") return;
+    const host = clonedHostRef.current;
+    const clone = clonedDomRef.current;
+    if (!host || !clone) return;
+    host.innerHTML = "";
+    host.appendChild(clone);
+    try {
+      const h = Math.ceil(host.getBoundingClientRect().height);
+      if (h > 10) setActualBubbleH(h);
+    } catch {}
+    host.querySelectorAll("video").forEach((v) => {
+      try {
+        v.play().catch(() => {});
+      } catch {}
+    });
+  }, [mounted, isOpen, menuType, msgData?.id]);
 
   // Reflow vertical stack whenever the REAL rendered bubble height or menu height finishes measuring
   useEffect(() => {
@@ -718,253 +806,61 @@ export default function AlaContextMenu() {
 
     const isMe = !!msgData.isMe;
     const screenW = typeof window !== "undefined" ? window.innerWidth : 360;
-    const defaultBg = isMe
-      ? (theme.id === "pink" ? "#ec4899" : isAmoled ? "#1e293b" : (theme.accent || "#0ea5e9"))
-      : (isLight ? "rgba(255,255,255,0.96)" : isAmoled ? "#18181c" : "rgba(38, 40, 48, 0.96)");
-    const bg = bubbleStyleInfo?.bg || defaultBg;
-    const fg = bubbleStyleInfo?.textColor || (isMe ? "#ffffff" : isLight ? "#111827" : "#f5f5f7");
-    const isMediaSticker = msgData.type === "sticker";
-    const isImage = msgData.type === "image";
-    const isVideo = msgData.type === "video";
-    const isAudio = msgData.type === "audio";
-    const isFile = msgData.type === "document" || msgData.type === "file";
-
     const rawText = typeof msgData.text === "string" ? msgData.text : "";
     const lowerUrl = rawText.split("?")[0].toLowerCase();
-    const isJsonSticker = isMediaSticker && (lowerUrl.endsWith(".json") || rawText.toLowerCase().includes(".json"));
-    const isVideoSticker =
-      isMediaSticker &&
-      (lowerUrl.endsWith(".webm") || lowerUrl.endsWith(".mp4") || rawText.toLowerCase().includes(".webm"));
+    const isJsonSticker =
+      msgData.type === "sticker" &&
+      (lowerUrl.endsWith(".json") || rawText.toLowerCase().includes(".json"));
     const stickerSize = Math.max(120, Math.min(185, bubbleLayout.width || 165));
-
-    const maxBubbleW = Math.min(screenW - 28, Math.max(bubbleLayout.width, 240));
-    const replyContent = typeof msgData.reply_to_content === "string" ? msgData.reply_to_content : "";
-    const replyLower = replyContent.split("?")[0].toLowerCase();
-    const replyIsUrl = replyContent.startsWith("http");
-    const replyIsJson = replyIsUrl && (replyLower.endsWith(".json") || replyContent.toLowerCase().includes(".json"));
-    const replyIsWebm = replyIsUrl && (replyLower.endsWith(".webm") || replyLower.endsWith(".mp4"));
-
-    const renderReplyPreview = () => {
-      if (!msgData.reply_to_id) return null;
-      return (
-        <View
-          style={{
-            marginBottom: 6,
-            paddingHorizontal: 8,
-            paddingVertical: 5,
-            borderRadius: 10,
-            borderLeftWidth: 3,
-            borderLeftColor: isMe ? "rgba(255,255,255,0.72)" : (theme.accent || "#5865F2"),
-            backgroundColor: isMe
-              ? "rgba(0,0,0,0.18)"
-              : isLight
-                ? "rgba(0,0,0,0.06)"
-                : "rgba(255,255,255,0.08)",
-            minWidth: 110,
-          }}
-        >
-          {msgData.reply_to_sender ? (
-            <Text
-              style={{
-                fontSize: 11.5,
-                fontWeight: "700",
-                fontFamily: "Josefin Sans",
-                color: isMe ? "rgba(255,255,255,0.92)" : (theme.accent || "#6366f1"),
-                marginBottom: 2,
-              }}
-              numberOfLines={1}
-            >
-              {msgData.reply_to_sender}
-            </Text>
-          ) : null}
-          {replyIsUrl ? (
-            replyIsJson ? (
-              <LottieSticker url={replyContent} size={44} />
-            ) : replyIsWebm ? (
-              <video
-                src={replyContent}
-                autoPlay
-                loop
-                muted
-                playsInline
-                style={{ width: 44, height: 44, borderRadius: 6, objectFit: "contain", pointerEvents: "none" }}
-              />
-            ) : (
-              <Image
-                source={{ uri: replyContent }}
-                style={{ width: 44, height: 44, borderRadius: 6 }}
-                resizeMode="cover"
-              />
-            )
-          ) : (
-            <Text
-              style={{
-                fontSize: 12.5,
-                fontFamily: "Josefin Sans",
-                color: isMe ? "rgba(255,255,255,0.82)" : mutedCol,
-              }}
-              numberOfLines={2}
-            >
-              {replyContent || "Message"}
-            </Text>
-          )}
-        </View>
-      );
-    };
+    const hasExactClone = !isJsonSticker && !!clonedDomRef.current;
 
     return (
       <View
         ref={bubbleRef}
         pointerEvents="none"
         {...({ "data-ala-context-menu": "true" } as any)}
-        onLayout={(e) => {
-          const h = Math.ceil(e.nativeEvent.layout.height);
-          if (h > 10 && Math.abs(h - actualBubbleH) > 2) {
-            setActualBubbleH(h);
-          }
-        }}
         style={[
           styles.bubbleCloneWrap,
           {
             top: bubbleLayout.targetTop,
             left: isMe ? undefined : bubbleLayout.left,
             right: isMe ? Math.max(14, screenW - bubbleLayout.left - bubbleLayout.width) : undefined,
-            maxWidth: maxBubbleW,
             alignItems: isMe ? "flex-end" : "flex-start",
             opacity: 0,
             transformOrigin: isMe ? "right center" : "left center",
+            overflow: "visible",
+            filter: "drop-shadow(0 16px 34px rgba(0,0,0,0.42))",
           } as any,
         ]}
       >
-        {isMediaSticker && rawText ? (
-          <View
+        {isJsonSticker && rawText ? (
+          <View style={{ width: stickerSize, height: stickerSize, alignItems: "center", justifyContent: "center" }}>
+            <LottieSticker url={rawText} size={stickerSize} />
+          </View>
+        ) : hasExactClone ? (
+          <div
+            ref={clonedHostRef}
             style={{
-              width: stickerSize,
-              height: stickerSize,
-              alignItems: "center",
-              justifyContent: "center",
-              filter: "drop-shadow(0 14px 28px rgba(0,0,0,0.45))",
-            } as any}
-          >
-            {isJsonSticker ? (
-              <LottieSticker url={rawText} size={stickerSize} />
-            ) : isVideoSticker ? (
-              <video
-                src={rawText}
-                autoPlay
-                loop
-                muted
-                playsInline
-                style={{
-                  width: stickerSize,
-                  height: stickerSize,
-                  objectFit: "contain",
-                  pointerEvents: "none",
-                }}
-              />
-            ) : (
-              <Image
-                source={{ uri: rawText }}
-                style={{ width: stickerSize, height: stickerSize }}
-                resizeMode="contain"
-              />
-            )}
-          </View>
-        ) : isImage && rawText ? (
-          <View
-            style={[
-              styles.bubbleCloneBox,
-              {
-                padding: 4,
-                backgroundColor: bg,
-                borderRadius: 20,
-                overflow: "hidden",
-                boxShadow: "0 18px 46px rgba(0,0,0,0.45), 0 0 0 1px rgba(255,255,255,0.16)",
-              } as any,
-            ]}
-          >
-            {renderReplyPreview()}
-            <Image
-              source={{ uri: rawText }}
-              style={{
-                width: Math.max(120, Math.min(280, bubbleLayout.width - 8)),
-                height: Math.max(90, Math.min(240, bubbleLayout.height - 8)),
-                borderRadius: 16,
-              }}
-              resizeMode="cover"
-            />
-          </View>
+              display: "flex",
+              flexDirection: "column",
+              alignItems: isMe ? "flex-end" : "flex-start",
+              pointerEvents: "none",
+              overflow: "visible",
+            }}
+          />
         ) : (
           <View
             style={[
               styles.bubbleCloneBox,
               {
-                backgroundColor: bg,
-                borderTopLeftRadius: 18,
-                borderTopRightRadius: 18,
-                borderBottomLeftRadius: isMe ? 18 : 6,
-                borderBottomRightRadius: isMe ? 6 : 18,
-                maxWidth: maxBubbleW,
-                boxShadow: isLight
-                  ? "0 16px 42px rgba(0,0,0,0.18), 0 0 0 1px rgba(255,255,255,0.45)"
-                  : "0 18px 48px rgba(0,0,0,0.52), 0 0 0 1px rgba(255,255,255,0.16)",
-              } as any,
+                backgroundColor: bubbleStyleInfo?.bg || (isMe ? (theme.accent || "#0ea5e9") : "#262830"),
+                borderRadius: 18,
+              },
             ]}
           >
-            {renderReplyPreview()}
-            {isAudio ? (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 2 }}>
-                <Mic size={16} color={fg} />
-                <Text style={{ color: fg, fontFamily: "Josefin Sans", fontSize: 14.5 }}>
-                  Voice message
-                </Text>
-              </View>
-            ) : isVideo && rawText ? (
-              <video
-                src={rawText}
-                muted
-                playsInline
-                style={{
-                  width: Math.max(140, Math.min(260, bubbleLayout.width)),
-                  maxHeight: 200,
-                  borderRadius: 12,
-                  objectFit: "cover",
-                  pointerEvents: "none",
-                }}
-              />
-            ) : isFile ? (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 2 }}>
-                <FileIcon size={16} color={fg} />
-                <Text style={{ color: fg, fontFamily: "Josefin Sans", fontSize: 14.5 }} numberOfLines={1}>
-                  Attachment
-                </Text>
-              </View>
-            ) : (
-              <Text
-                style={{
-                  color: fg,
-                  fontFamily: msgData.custom_font || "Josefin Sans",
-                  fontSize: 15,
-                  lineHeight: 21,
-                }}
-                numberOfLines={10}
-              >
-                {rawText || "Message"}
-              </Text>
-            )}
-            {msgData.time ? (
-              <Text
-                style={{
-                  color: isMe ? "rgba(255,255,255,0.72)" : mutedCol,
-                  fontSize: 10.5,
-                  fontFamily: "Josefin Sans",
-                  alignSelf: "flex-end",
-                  marginTop: 4,
-                }}
-              >
-                {msgData.time}
-              </Text>
-            ) : null}
+            <Text style={{ color: bubbleStyleInfo?.textColor || "#fff", fontFamily: "Josefin Sans", fontSize: 15 }}>
+              {rawText || "Message"}
+            </Text>
           </View>
         )}
       </View>

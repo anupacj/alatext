@@ -1899,10 +1899,13 @@ export default function ChatScreen() {
   useEffect(() => {
     if (!id) return;
     let active = true;
+    let cloudLoaded = false;
     const cacheKey = `chat_${id}_reactions`;
+    const chatIdStr = Array.isArray(id) ? id[0] : String(id);
+
     AsyncStorage.getItem(cacheKey)
       .then((raw) => {
-        if (!active || !raw) return;
+        if (!active || cloudLoaded || !raw) return;
         try {
           const parsed = JSON.parse(raw);
           if (parsed && typeof parsed === "object") setReactionsMap(parsed);
@@ -1910,16 +1913,49 @@ export default function ChatScreen() {
       })
       .catch(() => {});
 
-    supabase
-      .from("app_settings")
-      .select("value")
-      .eq("key", `reactions_chat_${id}`)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (!active || !data?.value || typeof data.value !== "object") return;
-        setReactionsMap(data.value as Record<string, Record<string, string>>);
-        AsyncStorage.setItem(cacheKey, JSON.stringify(data.value)).catch(() => {});
-      });
+    const fetchCloudReactions = async () => {
+      if (!chatIdStr) return;
+      try {
+        const { data, error } = await supabase
+          .from("app_settings")
+          .select("value")
+          .eq("key", `reactions_chat_${chatIdStr}`)
+          .maybeSingle();
+        if (!active) return;
+        if (error) {
+          console.warn("Reactions fetch failed:", error.message);
+          return;
+        }
+        cloudLoaded = true;
+        if (data?.value && typeof data.value === "object") {
+          const next = data.value as Record<string, Record<string, string>>;
+          reactionsMapRef.current = next;
+          setReactionsMap({ ...next });
+          AsyncStorage.setItem(cacheKey, JSON.stringify(next)).catch(() => {});
+        }
+      } catch (err) {
+        console.warn("Reactions fetch error:", err);
+      }
+    };
+
+    fetchCloudReactions();
+
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      const onFocus = () => fetchCloudReactions();
+      const onVis = () => {
+        if (typeof document !== "undefined" && document.visibilityState === "visible") {
+          fetchCloudReactions();
+        }
+      };
+      window.addEventListener("focus", onFocus);
+      document.addEventListener("visibilitychange", onVis);
+      return () => {
+        active = false;
+        window.removeEventListener("focus", onFocus);
+        document.removeEventListener("visibilitychange", onVis);
+      };
+    }
+
     return () => {
       active = false;
     };
@@ -1927,7 +1963,8 @@ export default function ChatScreen() {
 
   const handleReactToMessage = useCallback(
     async (msgId: string, emoji: string) => {
-      if (!msgId || !id || !user?.id) return;
+      const chatIdStr = Array.isArray(id) ? id[0] : String(id || "");
+      if (!msgId || !chatIdStr || !user?.id) return;
       const prevMap = reactionsMapRef.current;
       const prevForMsg = { ...(prevMap[msgId] || {}) };
       const currentEmoji = prevForMsg[user.id] || "";
@@ -1948,7 +1985,7 @@ export default function ChatScreen() {
 
       reactionsMapRef.current = nextMap;
       setReactionsMap(nextMap);
-      AsyncStorage.setItem(`chat_${id}_reactions`, JSON.stringify(nextMap)).catch(() => {});
+      AsyncStorage.setItem(`chat_${chatIdStr}_reactions`, JSON.stringify(nextMap)).catch(() => {});
 
       if (typingChannelRef.current) {
         try {
@@ -1960,10 +1997,46 @@ export default function ChatScreen() {
         } catch {}
       }
 
+      // Fetch latest cloud row first and merge ONLY this user's reaction on this message
+      // so concurrent reactions from partner on another device never overwrite each other.
       try {
-        await supabase
+        const key = `reactions_chat_${chatIdStr}`;
+        const { data: latestRow } = await supabase
           .from("app_settings")
-          .upsert({ key: `reactions_chat_${id}`, value: nextMap }, { onConflict: "key" });
+          .select("value")
+          .eq("key", key)
+          .maybeSingle();
+
+        const merged: Record<string, Record<string, string>> =
+          latestRow?.value && typeof latestRow.value === "object"
+            ? { ...(latestRow.value as Record<string, Record<string, string>>) }
+            : {};
+        const mergedForMsg = { ...(merged[msgId] || {}) };
+        if (nextEmoji) {
+          mergedForMsg[user.id] = nextEmoji;
+        } else {
+          delete mergedForMsg[user.id];
+        }
+        if (Object.keys(mergedForMsg).length > 0) {
+          merged[msgId] = mergedForMsg;
+        } else {
+          delete merged[msgId];
+        }
+
+        const { error: upsertErr } = await supabase
+          .from("app_settings")
+          .upsert(
+            { key, value: merged, updated_at: new Date().toISOString() },
+            { onConflict: "key" }
+          );
+
+        if (upsertErr) {
+          console.warn("Reaction persist failed:", upsertErr.message);
+        } else {
+          reactionsMapRef.current = merged;
+          setReactionsMap({ ...merged });
+          AsyncStorage.setItem(`chat_${chatIdStr}_reactions`, JSON.stringify(merged)).catch(() => {});
+        }
       } catch (err) {
         console.warn("Reaction persist failed:", err);
       }
@@ -5151,15 +5224,18 @@ export default function ChatScreen() {
               <RNAnimated.View style={leftPillAnimatedStyle}>
                 {isDesktop ? (
                   <TouchableOpacity
+                    {...alaGlassHostProps}
                     onPress={toggleSidebar}
                     style={[
                       styles.headerPill,
                       styles.headerBackPill,
                       headerGlassStyle,
+                      alaGlassHostStyle,
                     ]}
                     activeOpacity={0.7}
                     accessibilityLabel={sidebarCollapsed ? "Expand sidebar" : "Minimize sidebar"}
                   >
+                    <AlaGlassLayer {...chatChromeGlass} swell={true} pull={true} />
                     {sidebarCollapsed ? (
                       <PanelLeftOpen size={22} color={headerIconColor} />
                     ) : (
@@ -5204,8 +5280,9 @@ export default function ChatScreen() {
                 )}
               </RNAnimated.View>
 
-              {/* Center Dynamic Island - Springs bigger, wider, and expands */}
+              {/* Center Dynamic Island - Pure black on mobile; Liquid Glass on desktop at rest */}
               <RNAnimated.View
+                {...(isDesktop && !(isDynamicIslandActive || isHeartGlowing || isHeartPreparing || thinkingIslandPhase === "reveal" || isBatteryAlertActive) ? alaGlassHostProps : {})}
                 style={[
                   styles.headerPill,
                   styles.headerProfilePill,
@@ -5238,6 +5315,9 @@ export default function ChatScreen() {
                           : "0 4px 20px rgba(0, 0, 0, 0.45)",
                     } : {}),
                   },
+                  isDesktop && !(isDynamicIslandActive || isHeartGlowing || isHeartPreparing || thinkingIslandPhase === "reveal" || isBatteryAlertActive)
+                    ? alaGlassHostStyle
+                    : null,
                   centerIslandAnimatedStyle,
                   {
                     transform: [
@@ -5252,6 +5332,9 @@ export default function ChatScreen() {
                   },
                 ]}
               >
+                {isDesktop && !(isDynamicIslandActive || isHeartGlowing || isHeartPreparing || thinkingIslandPhase === "reveal" || isBatteryAlertActive) && (
+                  <AlaGlassLayer {...chatChromeGlass} />
+                )}
                 {isHeartPreparing && (
                   <RNAnimated.View
                     pointerEvents="none"
@@ -8389,6 +8472,7 @@ const MessageHoverActions = ({
 
   return (
     <Animated.View
+      {...({ dataSet: { hoverActions: "true" } } as any)}
       style={[
         styles.messageActions,
         isMe ? { right: '100%', marginRight: 8, top: 0 } : { left: '100%', marginLeft: 8, top: 0, right: 'auto' },
@@ -9431,6 +9515,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
         >
           <Animated.View
             pointerEvents="none"
+            {...({ dataSet: { msgHighlight: "true" } } as any)}
             style={[
               StyleSheet.absoluteFill,
               {
@@ -9597,6 +9682,7 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
             if (entries.length === 0) return null;
             return (
               <View
+                {...({ dataSet: { msgReactions: "true" } } as any)}
                 style={{
                   flexDirection: "row",
                   flexWrap: "wrap",
@@ -9607,53 +9693,56 @@ const MessageRowComponent = ({ item, index, messages, targetUser, chatSettings, 
                   zIndex: 6,
                 }}
               >
-                {entries.map(([emoji, info]) => (
-                  <TouchableOpacity
-                    key={emoji}
-                    activeOpacity={0.75}
-                    onPress={(e: any) => {
-                      e?.stopPropagation?.();
-                      onReactToMessage?.(item.id, emoji);
-                    }}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 3,
-                      paddingHorizontal: 7,
-                      paddingVertical: 2,
-                      borderRadius: 999,
-                      backgroundColor: info.mine
-                        ? (isAmoled ? "rgba(255,255,255,0.22)" : "rgba(88, 101, 242, 0.28)")
-                        : (isAmoled ? "rgba(28, 28, 32, 0.92)" : (theme.id === "light" || theme.id === "pink" ? "rgba(255,255,255,0.92)" : "rgba(32, 34, 42, 0.92)")),
-                      borderWidth: 1,
-                      borderColor: info.mine
-                        ? (theme.accent || "rgba(255,255,255,0.4)")
-                        : (theme.id === "light" ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.14)"),
-                      ...(Platform.OS === "web"
-                        ? ({
-                            backdropFilter: "blur(10px)",
-                            WebkitBackdropFilter: "blur(10px)",
-                            boxShadow: "0 2px 8px rgba(0,0,0,0.22)",
-                            cursor: "pointer",
-                          } as any)
-                        : {}),
-                    }}
-                  >
-                    <Text style={{ fontSize: 13 }}>{emoji}</Text>
-                    {info.count > 1 && (
-                      <Text
-                        style={{
-                          fontSize: 11,
-                          fontWeight: "600",
-                          fontFamily: "Josefin Sans",
-                          color: theme.id === "light" && !info.mine ? "#111827" : "#f5f5f7",
-                        }}
-                      >
-                        {info.count}
-                      </Text>
-                    )}
-                  </TouchableOpacity>
-                ))}
+                {entries.map(([emoji, info]) => {
+                  const isLightTheme = !isAmoled && theme.id === "light";
+                  return (
+                    <TouchableOpacity
+                      key={emoji}
+                      activeOpacity={0.75}
+                      onPress={(e: any) => {
+                        e?.stopPropagation?.();
+                        onReactToMessage?.(item.id, emoji);
+                      }}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 3,
+                        paddingHorizontal: 8,
+                        paddingVertical: 2.5,
+                        borderRadius: 999,
+                        backgroundColor: info.mine
+                          ? (isLightTheme ? "rgba(99, 102, 241, 0.22)" : "rgba(255, 255, 255, 0.22)")
+                          : (isLightTheme ? "rgba(255, 255, 255, 0.56)" : "rgba(255, 255, 255, 0.14)"),
+                        borderWidth: 1,
+                        borderColor: info.mine
+                          ? (isLightTheme ? "rgba(99, 102, 241, 0.45)" : "rgba(255, 255, 255, 0.44)")
+                          : (isLightTheme ? "rgba(255, 255, 255, 0.72)" : "rgba(255, 255, 255, 0.26)"),
+                        ...(Platform.OS === "web"
+                          ? ({
+                              backdropFilter: "blur(14px) saturate(185%)",
+                              WebkitBackdropFilter: "blur(14px) saturate(185%)",
+                              boxShadow: "0 4px 12px rgba(0,0,0,0.20), inset 0 1px 0 rgba(255,255,255,0.34)",
+                              cursor: "pointer",
+                            } as any)
+                          : {}),
+                      }}
+                    >
+                      <Text style={{ fontSize: 13 }}>{emoji}</Text>
+                      {info.count > 1 && (
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: "600",
+                            fontFamily: "Josefin Sans",
+                            color: isLightTheme ? "#111827" : "#f5f5f7",
+                          }}
+                        >
+                          {info.count}
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
             );
           })()}
