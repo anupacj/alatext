@@ -51,6 +51,8 @@ import {
 import { AppleIntelligenceGlow } from "../components/AppleIntelligenceGlow";
 import { FloatingHearts } from "../components/FloatingHearts";
 import { SleepyByeBlocker, type SleepyByeNote, type SleepyByeNotesState } from "../components/SleepyByeBlocker";
+import AlaInAppCamera from "../components/AlaInAppCamera";
+import AlaPhotoEditor from "../components/AlaPhotoEditor";
 import { BlurRevealShimmerText } from "../components/BlurRevealShimmerText";
 import { ParallaxWallpaper } from "../components/ParallaxWallpaper";
 import { detectEndlessByes, countByesInText } from "../lib/byeDetector";
@@ -1753,6 +1755,7 @@ export default function ChatScreen() {
   const cameraInputRef = useRef<any>(null);
   const textInputRef = useRef<TextInput>(null);
   const [photoPreview, setPhotoPreview] = useState<{ file?: File | Blob; uri?: string; base64?: string; mimeType?: string; previewUrl: string; caption: string } | null>(null);
+  const [inAppCameraOpen, setInAppCameraOpen] = useState(false);
   const [photoCompressionMode, setPhotoCompressionMode] = useState<"fast" | "original">("fast");
   const [pdfViewerUrl, setPdfViewerUrl] = useState<string | null>(null);
   const [pdfViewerTitle, setPdfViewerTitle] = useState<string>("Document");
@@ -4847,9 +4850,11 @@ export default function ChatScreen() {
     });
   }, [inputText]);
 
-  const handleSendCapturedPhoto = useCallback(async () => {
+  const handleSendCapturedPhoto = useCallback(async (editedOverride?: { file: Blob; previewUrl: string; mimeType: string; caption: string }) => {
     if (!photoPreview || !id || !user) return;
-    const { file, uri, base64, mimeType, caption, previewUrl } = photoPreview;
+    const { file, uri, base64, mimeType, caption, previewUrl } = editedOverride
+      ? { ...photoPreview, ...editedOverride }
+      : photoPreview;
     setPhotoPreview(null);
 
     let finalUploadBlob: Blob | File | null = null;
@@ -5012,7 +5017,7 @@ export default function ChatScreen() {
     setPhotoPreview(null);
     setTimeout(() => {
       if (Platform.OS === "web") {
-        cameraInputRef.current?.click();
+        setInAppCameraOpen(true);
       } else {
         handleMobileCameraCapture();
       }
@@ -6965,7 +6970,7 @@ export default function ChatScreen() {
                           style={styles.inputIconButton}
                           onPress={() => {
                             if (Platform.OS === "web") {
-                              cameraInputRef.current?.click();
+                              setInAppCameraOpen(true);
                             } else {
                               handleMobileCameraCapture();
                             }
@@ -7226,10 +7231,43 @@ export default function ChatScreen() {
         onClose={() => setEmojiOpen(false)} 
       />
 
+      {/* In-app Web/PWA camera — never exits DOM fullscreen! */}
+      {Platform.OS === "web" && (
+        <AlaInAppCamera
+          visible={inAppCameraOpen}
+          onClose={() => setInAppCameraOpen(false)}
+          onCapture={({ file, previewUrl, mimeType }) => {
+            setInAppCameraOpen(false);
+            setPhotoPreview({
+              file,
+              previewUrl,
+              mimeType,
+              caption: inputText.trim() || "",
+            });
+          }}
+          onOpenGallery={() => fileInputRef.current?.click()}
+          onFallbackSystemCamera={() => cameraInputRef.current?.click()}
+        />
+      )}
+
       {/* ========================================================= */}
-      {/* INSTANT CAMERA PHOTO PREVIEW & CAPTION MODAL (MOBILE WEB) */}
+      {/* PHOTO EDITOR (WEB) / PREVIEW MODAL (NATIVE)               */}
       {/* ========================================================= */}
-      {photoPreview && (
+      {photoPreview && Platform.OS === "web" && (
+        <AlaPhotoEditor
+          visible={true}
+          previewUrl={photoPreview.previewUrl}
+          initialCaption={photoPreview.caption}
+          compressionMode={photoCompressionMode}
+          accentColor={theme.accent || "#3b82f6"}
+          onChangeCompression={setPhotoCompressionMode}
+          onCaptionChange={(text) => setPhotoPreview((prev) => (prev ? { ...prev, caption: text } : null))}
+          onRetake={handleRetakePhoto}
+          onCancel={handleCancelPhoto}
+          onSend={(edited) => handleSendCapturedPhoto(edited)}
+        />
+      )}
+      {photoPreview && Platform.OS !== "web" && (
         <Modal visible={true} transparent animationType="fade" onRequestClose={handleCancelPhoto}>
           <Pressable
             style={{
@@ -7430,7 +7468,7 @@ export default function ChatScreen() {
                     borderRadius: 14,
                     backgroundColor: theme.accent || "#3b82f6",
                   }}
-                  onPress={handleSendCapturedPhoto}
+                  onPress={() => handleSendCapturedPhoto()}
                 >
                   <Send size={15} color="#ffffff" />
                   <Text style={{ color: "#ffffff", fontSize: 13, fontWeight: "700", fontFamily: "Josefin Sans" }}>
