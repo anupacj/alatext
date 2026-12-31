@@ -1,6 +1,13 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import AlaGlassSwitch from "../components/AlaGlassSwitch";
 import {
+  AlaGlassLayer,
+  alaGlassHostProps,
+  alaGlassHostStyle,
+  getChatChromeGlass,
+} from "../components/AlaLiquidGlass";
+import type { AlaLiquidGlassSettings } from "../lib/liquidGlassSettings";
+import {
   View,
   Text,
   StyleSheet,
@@ -191,19 +198,58 @@ export default function ChatInfoScreen() {
   // Core States
   const wallpaperUrlParam = (params.wallpaperUrl as string) || "";
   const [wallpaperUrl, setWallpaperUrl] = useState<string>(wallpaperUrlParam);
+  const [liquidGlassSettings, setLiquidGlassSettings] = useState<Partial<AlaLiquidGlassSettings> | null>(null);
 
   useEffect(() => {
-    if (!wallpaperUrl && chatId) {
-      AsyncStorage.getItem(`chat_${chatId}_settings`).then(raw => {
-        if (raw) {
-          try {
-            const s = JSON.parse(raw);
-            if (s?.wallpaper_url) setWallpaperUrl(s.wallpaper_url);
-          } catch (e) {}
-        }
-      });
-    }
+    if (!chatId) return;
+    AsyncStorage.getItem(`chat_${chatId}_settings`).then((raw) => {
+      if (raw) {
+        try {
+          const s = JSON.parse(raw);
+          if (!wallpaperUrl && s?.wallpaper_url) setWallpaperUrl(s.wallpaper_url);
+          if (s?.liquid_glass) setLiquidGlassSettings(s.liquid_glass);
+        } catch (e) {}
+      }
+    });
   }, [chatId, wallpaperUrl]);
+
+  const infoGlass = useMemo(
+    () => getChatChromeGlass(theme.id, isAmoled, true, liquidGlassSettings),
+    [theme.id, isAmoled, liquidGlassSettings]
+  );
+
+  const heroGlass = useMemo(
+    () => ({
+      ...infoGlass,
+      optics: {
+        ...infoGlass.optics,
+        tintColor: "rgb(20, 22, 28)",
+      },
+    }),
+    [infoGlass]
+  );
+
+  const activePillGlass = useMemo(
+    () => ({
+      ...infoGlass,
+      tint: 0.52,
+      optics: {
+        ...infoGlass.optics,
+        tintColor: theme.accent || "#5865F2",
+      },
+    }),
+    [infoGlass, theme.accent]
+  );
+
+  const glassOn = Platform.OS === "web" && !infoGlass.disabled;
+  const glassClearHost = glassOn
+    ? ({
+        backgroundColor: "transparent",
+        backdropFilter: "none",
+        WebkitBackdropFilter: "none",
+        borderColor: "transparent",
+      } as any)
+    : null;
 
   // Fluid screen entrance slide animation (works across Web/PWA/mobile browsers)
   // When coming from dynamic island downward expand, animate down from top (-40) instead of bottom (44)
@@ -1681,28 +1727,42 @@ export default function ChatInfoScreen() {
               {/* Top Liquid Glass Nav Bar */}
               <View style={styles.heroTopNavBar}>
                 <TouchableOpacity
-                  style={styles.heroCircleGlassBtn}
+                  {...(glassOn ? alaGlassHostProps : {})}
+                  style={[
+                    styles.heroCircleGlassBtn,
+                    glassOn && alaGlassHostStyle,
+                    glassClearHost,
+                  ]}
                   onPress={handleGoBack}
                   activeOpacity={0.75}
                   accessibilityLabel="Back"
                 >
-                  <ArrowLeft size={19} color="#ffffff" />
+                  {glassOn && <AlaGlassLayer {...heroGlass} swell={true} pull={true} />}
+                  <View style={{ zIndex: 2 }} pointerEvents="none">
+                    <ArrowLeft size={19} color="#ffffff" />
+                  </View>
                 </TouchableOpacity>
 
                 <TouchableOpacity
+                  {...(glassOn ? alaGlassHostProps : {})}
                   style={[
                     styles.heroCircleGlassBtn,
+                    glassOn && alaGlassHostStyle,
+                    glassClearHost,
                     vaultUnlocked && { backgroundColor: "rgba(244,63,94,0.35)", borderColor: "#f43f5e" },
                   ]}
                   onPress={vaultUnlocked ? handlePanicLock : handleTriggerUnlockVault}
                   activeOpacity={0.75}
                   accessibilityLabel="Lock / Vault"
                 >
-                  {vaultUnlocked ? (
-                    <ShieldAlert size={19} color="#f43f5e" />
-                  ) : (
-                    <Heart size={19} color="#ffffff" fill="rgba(255,255,255,0.2)" />
-                  )}
+                  {glassOn && !vaultUnlocked && <AlaGlassLayer {...heroGlass} swell={true} pull={true} />}
+                  <View style={{ zIndex: 2 }} pointerEvents="none">
+                    {vaultUnlocked ? (
+                      <ShieldAlert size={19} color="#f43f5e" />
+                    ) : (
+                      <Heart size={19} color="#ffffff" fill="rgba(255,255,255,0.2)" />
+                    )}
+                  </View>
                 </TouchableOpacity>
               </View>
 
@@ -1731,36 +1791,60 @@ export default function ChatInfoScreen() {
                   </Text>
                 </View>
 
-                {/* 3 Sleek Frosted Circular Action Buttons */}
+                {/* 3 Sleek Liquid Glass Circular Action Buttons */}
                 <View style={styles.heroCallActionRow}>
                   {/* 1. Chat */}
                   <TouchableOpacity
-                    style={styles.heroWhiteActionBtn}
+                    {...(glassOn ? alaGlassHostProps : {})}
+                    style={[
+                      styles.heroWhiteActionBtn,
+                      glassOn && alaGlassHostStyle,
+                      glassClearHost,
+                    ]}
                     onPress={handleGoBack}
                     activeOpacity={0.8}
                     accessibilityLabel="Chat"
                   >
-                    <MessageSquare size={18} color="#ffffff" />
+                    {glassOn && <AlaGlassLayer {...heroGlass} swell={true} pull={true} />}
+                    <View style={{ zIndex: 2 }} pointerEvents="none">
+                      <MessageSquare size={18} color="#ffffff" />
+                    </View>
                   </TouchableOpacity>
 
                   {/* 2. Audio Call */}
                   <TouchableOpacity
-                    style={styles.heroWhiteActionBtn}
+                    {...(glassOn ? alaGlassHostProps : {})}
+                    style={[
+                      styles.heroWhiteActionBtn,
+                      glassOn && alaGlassHostStyle,
+                      glassClearHost,
+                    ]}
                     onPress={() => handleStartCall("audio")}
                     activeOpacity={0.8}
                     accessibilityLabel="Audio Call"
                   >
-                    <Phone size={18} color="#ffffff" />
+                    {glassOn && <AlaGlassLayer {...heroGlass} swell={true} pull={true} />}
+                    <View style={{ zIndex: 2 }} pointerEvents="none">
+                      <Phone size={18} color="#ffffff" />
+                    </View>
                   </TouchableOpacity>
 
                   {/* 3. Video Call */}
                   <TouchableOpacity
-                    style={styles.heroWhiteActionBtn}
+                    {...(glassOn ? alaGlassHostProps : {})}
+                    style={[
+                      styles.heroWhiteActionBtn,
+                      glassOn && alaGlassHostStyle,
+                      glassClearHost,
+                    ]}
                     onPress={() => handleStartCall("video")}
                     activeOpacity={0.8}
                     accessibilityLabel="Video Call"
                   >
-                    <Video size={18} color="#ffffff" />
+                    {glassOn && <AlaGlassLayer {...heroGlass} swell={true} pull={true} />}
+                    <View style={{ zIndex: 2 }} pointerEvents="none">
+                      <Video size={18} color="#ffffff" />
+                    </View>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -1770,16 +1854,20 @@ export default function ChatInfoScreen() {
             {/* 3 STATS BADGES CARD (Clean Minimal Divider Row)            */}
             {/* ========================================================= */}
             <View
+              {...(glassOn ? alaGlassHostProps : {})}
               style={[
                 styles.statsCardContainer,
                 {
                   backgroundColor: isAmoled ? "#121214" : (theme.isDark !== false ? "rgba(255,255,255,0.03)" : "#ffffff"),
                   borderColor: isAmoled ? "#242428" : (theme.isDark !== false ? "rgba(255,255,255,0.08)" : "#e2e8f0"),
                 },
+                glassOn && alaGlassHostStyle,
+                glassClearHost,
               ]}
             >
+              {glassOn && <AlaGlassLayer {...infoGlass} />}
               {/* Stat 1: Messages */}
-              <View style={styles.statCol}>
+              <View style={[styles.statCol, { zIndex: 2 }]}>
                 <View style={styles.statTextCol}>
                   <Text style={[styles.statValueText, { color: theme.text }]} numberOfLines={1}>
                     {totalMessagesCount > 0 ? totalMessagesCount.toLocaleString() : "—"}
@@ -1788,10 +1876,10 @@ export default function ChatInfoScreen() {
                 </View>
               </View>
 
-              <View style={[styles.statDivider, { backgroundColor: isAmoled ? "#242428" : (theme.isDark !== false ? "rgba(255,255,255,0.08)" : "#e2e8f0") }]} />
+              <View style={[styles.statDivider, { zIndex: 2, backgroundColor: glassOn ? "rgba(255,255,255,0.14)" : (isAmoled ? "#242428" : (theme.isDark !== false ? "rgba(255,255,255,0.08)" : "#e2e8f0")) }]} />
 
               {/* Stat 2: Media Shared */}
-              <View style={styles.statCol}>
+              <View style={[styles.statCol, { zIndex: 2 }]}>
                 <View style={styles.statTextCol}>
                   <Text style={[styles.statValueText, { color: theme.text }]} numberOfLines={1}>
                     {sharedMedia.length}
@@ -1800,10 +1888,10 @@ export default function ChatInfoScreen() {
                 </View>
               </View>
 
-              <View style={[styles.statDivider, { backgroundColor: isAmoled ? "#242428" : (theme.isDark !== false ? "rgba(255,255,255,0.08)" : "#e2e8f0") }]} />
+              <View style={[styles.statDivider, { zIndex: 2, backgroundColor: glassOn ? "rgba(255,255,255,0.14)" : (isAmoled ? "#242428" : (theme.isDark !== false ? "rgba(255,255,255,0.08)" : "#e2e8f0")) }]} />
 
               {/* Stat 3: Distance */}
-              <View style={styles.statCol}>
+              <View style={[styles.statCol, { zIndex: 2 }]}>
                 <View style={styles.statTextCol}>
                   <Text style={[styles.statValueText, { color: theme.text }]} numberOfLines={1}>
                     {accurateDistance
@@ -1822,18 +1910,33 @@ export default function ChatInfoScreen() {
             {/* ========================================================= */}
             <View style={styles.actionPillsContainer}>
               <TouchableOpacity
-                style={[styles.actionPillBtn, activeTab === "media" && styles.actionPillBtnActive]}
+                {...(glassOn ? alaGlassHostProps : {})}
+                style={[
+                  styles.actionPillBtn,
+                  activeTab === "media" && styles.actionPillBtnActive,
+                  glassOn && alaGlassHostStyle,
+                  glassClearHost,
+                ]}
                 onPress={() => setActiveTab("media")}
                 activeOpacity={0.8}
               >
-                <ImageIcon size={14} color={activeTab === "media" ? "#ffffff" : theme.textMuted} />
-                <Text style={[styles.actionPillText, activeTab === "media" && styles.actionPillTextActive]} numberOfLines={1}>
-                  Media ({sharedMedia.length})
-                </Text>
+                {glassOn && <AlaGlassLayer {...(activeTab === "media" ? activePillGlass : infoGlass)} />}
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 5, zIndex: 2 }} pointerEvents="none">
+                  <ImageIcon size={14} color={activeTab === "media" ? "#ffffff" : theme.textMuted} />
+                  <Text style={[styles.actionPillText, activeTab === "media" && styles.actionPillTextActive]} numberOfLines={1}>
+                    Media ({sharedMedia.length})
+                  </Text>
+                </View>
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={[styles.actionPillBtn, activeTab === "memories" && styles.actionPillBtnActive]}
+                {...(glassOn ? alaGlassHostProps : {})}
+                style={[
+                  styles.actionPillBtn,
+                  activeTab === "memories" && styles.actionPillBtnActive,
+                  glassOn && alaGlassHostStyle,
+                  glassClearHost,
+                ]}
                 onPress={() => {
                   if (lockAllMemories && !vaultUnlocked) {
                     handleTriggerUnlockVault();
@@ -1842,29 +1945,47 @@ export default function ChatInfoScreen() {
                 }}
                 activeOpacity={0.8}
               >
-                {lockAllMemories && !vaultUnlocked ? (
-                  <Lock size={14} color={activeTab === "memories" ? "#ffffff" : "#a855f7"} />
-                ) : (
-                  <Heart size={14} color={activeTab === "memories" ? "#ffffff" : theme.textMuted} />
-                )}
-                <Text style={[styles.actionPillText, activeTab === "memories" && styles.actionPillTextActive]} numberOfLines={1}>
-                  Memories
-                </Text>
+                {glassOn && <AlaGlassLayer {...(activeTab === "memories" ? activePillGlass : infoGlass)} />}
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 5, zIndex: 2 }} pointerEvents="none">
+                  {lockAllMemories && !vaultUnlocked ? (
+                    <Lock size={14} color={activeTab === "memories" ? "#ffffff" : "#a855f7"} />
+                  ) : (
+                    <Heart size={14} color={activeTab === "memories" ? "#ffffff" : theme.textMuted} />
+                  )}
+                  <Text style={[styles.actionPillText, activeTab === "memories" && styles.actionPillTextActive]} numberOfLines={1}>
+                    Memories
+                  </Text>
+                </View>
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={[styles.actionPillBtn, activeTab === "notes" && styles.actionPillBtnActive]}
+                {...(glassOn ? alaGlassHostProps : {})}
+                style={[
+                  styles.actionPillBtn,
+                  activeTab === "notes" && styles.actionPillBtnActive,
+                  glassOn && alaGlassHostStyle,
+                  glassClearHost,
+                ]}
                 onPress={() => setActiveTab("notes")}
                 activeOpacity={0.8}
               >
-                <FileText size={14} color={activeTab === "notes" ? "#ffffff" : theme.textMuted} />
-                <Text style={[styles.actionPillText, activeTab === "notes" && styles.actionPillTextActive]} numberOfLines={1}>
-                  Notes ({notes.length})
-                </Text>
+                {glassOn && <AlaGlassLayer {...(activeTab === "notes" ? activePillGlass : infoGlass)} />}
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 5, zIndex: 2 }} pointerEvents="none">
+                  <FileText size={14} color={activeTab === "notes" ? "#ffffff" : theme.textMuted} />
+                  <Text style={[styles.actionPillText, activeTab === "notes" && styles.actionPillTextActive]} numberOfLines={1}>
+                    Notes ({notes.length})
+                  </Text>
+                </View>
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={[styles.actionPillBtn, activeTab === "vault" && styles.actionPillBtnActive]}
+                {...(glassOn ? alaGlassHostProps : {})}
+                style={[
+                  styles.actionPillBtn,
+                  activeTab === "vault" && styles.actionPillBtnActive,
+                  glassOn && alaGlassHostStyle,
+                  glassClearHost,
+                ]}
                 onPress={() => {
                   if (!vaultUnlocked) {
                     handleTriggerUnlockVault();
@@ -1874,10 +1995,13 @@ export default function ChatInfoScreen() {
                 }}
                 activeOpacity={0.8}
               >
-                {vaultUnlocked ? <Unlock size={14} color="#ffffff" /> : <Lock size={14} color={theme.textMuted} />}
-                <Text style={[styles.actionPillText, activeTab === "vault" && styles.actionPillTextActive]} numberOfLines={1}>
-                  {vaultUnlocked ? "Vault" : "Locked"}
-                </Text>
+                {glassOn && <AlaGlassLayer {...(activeTab === "vault" ? activePillGlass : infoGlass)} />}
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 5, zIndex: 2 }} pointerEvents="none">
+                  {vaultUnlocked ? <Unlock size={14} color="#ffffff" /> : <Lock size={14} color={theme.textMuted} />}
+                  <Text style={[styles.actionPillText, activeTab === "vault" && styles.actionPillTextActive]} numberOfLines={1}>
+                    {vaultUnlocked ? "Vault" : "Locked"}
+                  </Text>
+                </View>
               </TouchableOpacity>
             </View>
           </>
@@ -2120,11 +2244,24 @@ export default function ChatInfoScreen() {
                 {(["all", "images", "videos", "audio", "links", "documents"] as MediaFilter[]).map((filter) => (
                   <TouchableOpacity
                     key={filter}
-                    style={[styles.filterChip, mediaFilter === filter && styles.filterChipActive]}
+                    {...(glassOn ? alaGlassHostProps : {})}
+                    style={[
+                      styles.filterChip,
+                      mediaFilter === filter && styles.filterChipActive,
+                      glassOn && alaGlassHostStyle,
+                      glassClearHost,
+                    ]}
                     onPress={() => setMediaFilter(filter)}
                     activeOpacity={0.7}
                   >
-                    <Text style={[styles.filterChipText, mediaFilter === filter && styles.filterChipTextActive]}>
+                    {glassOn && <AlaGlassLayer {...(mediaFilter === filter ? activePillGlass : infoGlass)} />}
+                    <Text
+                      style={[
+                        styles.filterChipText,
+                        mediaFilter === filter && styles.filterChipTextActive,
+                        glassOn && ({ zIndex: 2, position: "relative" } as any),
+                      ]}
+                    >
                       {filter === "all"
                         ? "All Media"
                         : filter === "images"
