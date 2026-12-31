@@ -15,6 +15,7 @@ import { supabase } from "../lib/supabase";
 import { useRouter } from "expo-router";
 import { isFeatureEnabled, UserProfile } from "../lib/features";
 import { useTheme } from "../context/ThemeContext";
+import { getSafeFontFamily } from "../lib/formatText";
 import {
   AlaGlassLayer,
   alaGlassHostProps,
@@ -178,6 +179,9 @@ const SEND_EMOJI_PRESETS = [
 export const FONT_OPTIONS = [
   { label: "System Default", value: "system" },
   { label: "Josefin Sans", value: "Josefin Sans" },
+  { label: "Google Sans", value: "Google Sans" },
+  { label: "Poppins", value: "Poppins" },
+  { label: "Montserrat", value: "Montserrat" },
   { label: "Cinzel", value: "Cinzel" },
   { label: "Playfair", value: "Playfair Display" },
   { label: "Caveat", value: "Caveat" },
@@ -1400,12 +1404,12 @@ export default function ChatSettingsModal({
             }}
           >
             <View style={{ alignSelf: "flex-start", maxWidth: "78%", backgroundColor: autoMatchBubbles ? smartColors.received : bubbleColorReceived, paddingHorizontal: 12, paddingVertical: 8, borderRadius: shapeRadius }}>
-              <Text style={{ color: "#ffffff", fontSize: 13, fontFamily: fontFamily !== "system" ? fontFamily : undefined }}>
+              <Text style={{ color: "#ffffff", fontSize: 13, fontFamily: fontFamily !== "system" ? getSafeFontFamily(fontFamily) : undefined }}>
                 Hey, how do these colors look?
               </Text>
             </View>
             <View style={{ alignSelf: "flex-end", maxWidth: "78%", backgroundColor: autoMatchBubbles ? smartColors.sent : bubbleColorSent, paddingHorizontal: 12, paddingVertical: 8, borderRadius: shapeRadius }}>
-              <Text style={{ color: "#ffffff", fontSize: 13, fontFamily: fontFamily !== "system" ? fontFamily : undefined }}>
+              <Text style={{ color: "#ffffff", fontSize: 13, fontFamily: fontFamily !== "system" ? getSafeFontFamily(fontFamily) : undefined }}>
                 Matches the wallpaper cleanly
               </Text>
             </View>
@@ -1606,7 +1610,7 @@ export default function ChatSettingsModal({
               style={[styles.fontCard, fontFamily === f.value && styles.fontCardSelected]}
               onPress={() => setFontFamily(f.value)}
             >
-              <Text style={[styles.fontCardSample, { fontFamily: f.value }]}>Aa</Text>
+              <Text style={[styles.fontCardSample, { fontFamily: f.value === "system" ? undefined : getSafeFontFamily(f.value) }]}>Aa</Text>
               <Text style={[styles.fontCardName, fontFamily === f.value && { color: theme.text, fontWeight: "600" }]}>
                 {f.label}
               </Text>

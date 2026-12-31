@@ -102,6 +102,30 @@ export default function Layout() {
     'Sacramento': require('../../assets/fonts/Sacramento.ttf'),
     'Press Start 2P': require('../../assets/fonts/PressStart2P.ttf'),
     'VT323': require('../../assets/fonts/VT323.ttf'),
+    'Montserrat': require('../../assets/fonts/Montserrat.ttf'),
+    'Outfit': require('../../assets/fonts/Outfit.ttf'),
+    'Raleway': require('../../assets/fonts/Raleway.ttf'),
+    'Comfortaa': require('../../assets/fonts/Comfortaa.ttf'),
+    'Space Grotesk': require('../../assets/fonts/SpaceGrotesk.ttf'),
+    'Cormorant Garamond': require('../../assets/fonts/CormorantGaramond.ttf'),
+    'DM Serif Display': require('../../assets/fonts/DMSerifDisplay.ttf'),
+    'Silkscreen': require('../../assets/fonts/Silkscreen.ttf'),
+    'Alex Brush': require('../../assets/fonts/AlexBrush.ttf'),
+    'Balsamiq Sans': require('../../assets/fonts/BalsamiqSans.ttf'),
+    'BenchNine': require('../../assets/fonts/BenchNine.ttf'),
+    'Changa One': require('../../assets/fonts/ChangaOne.ttf'),
+    'Chewy': require('../../assets/fonts/Chewy.ttf'),
+    'Concert One': require('../../assets/fonts/ConcertOne.ttf'),
+    'DynaPuff': require('../../assets/fonts/DynaPuff.ttf'),
+    'Elsie': require('../../assets/fonts/Elsie.ttf'),
+    'Handjet': require('../../assets/fonts/Handjet.ttf'),
+    'La Belle Aurore': require('../../assets/fonts/LaBelleAurore.ttf'),
+    'Lobster Two': require('../../assets/fonts/LobsterTwo.ttf'),
+    'Nothing You Could Do': require('../../assets/fonts/NothingYouCouldDo.ttf'),
+    'Parisienne': require('../../assets/fonts/Parisienne.ttf'),
+    'Patrick Hand': require('../../assets/fonts/PatrickHand.ttf'),
+    'Rum Raisin': require('../../assets/fonts/RumRaisin.ttf'),
+    'Sniglet': require('../../assets/fonts/Sniglet.ttf'),
   });
 
   useEffect(() => {
@@ -124,10 +148,13 @@ export default function Layout() {
       preconnect2.crossOrigin = "anonymous";
       document.head.appendChild(preconnect2);
 
-      const link = document.createElement("link");
-      link.href = "https://fonts.googleapis.com/css2?family=BenchNine&family=Caveat&family=Changa+One&family=Cinzel&family=Elsie&family=Handjet&family=Josefin+Sans:wght@300;400;600;700&family=Lobster+Two&family=Montserrat&family=Outfit&family=Playwrite+BR&family=Playwrite+DE+LA&family=Raleway&family=Rum+Raisin&family=Concert+One&family=Nothing+You+Could+Do&family=Chewy&family=La+Belle+Aurore&family=Balsamiq+Sans&family=Sacramento&family=Great+Vibes&family=Dancing+Script&family=Parisienne&family=Alex+Brush&family=Comfortaa&family=Sniglet&family=DynaPuff&family=Patrick+Hand&family=Cormorant+Garamond&family=DM+Serif+Display&family=Space+Grotesk&family=Silkscreen&display=swap";
-      link.rel = "stylesheet";
-      document.head.appendChild(link);
+      if (!document.getElementById("alatext-google-fonts")) {
+        const link = document.createElement("link");
+        link.id = "alatext-google-fonts";
+        link.href = "https://fonts.googleapis.com/css2?family=Abril+Fatface&family=Alex+Brush&family=Audiowide&family=Balsamiq+Sans&family=BenchNine&family=Bungee&family=Bungee+Shade&family=Cabin+Sketch&family=Caveat&family=Changa+One&family=Chewy&family=Cinzel&family=Comfortaa&family=Concert+One&family=Cormorant+Garamond&family=Creepster&family=DM+Serif+Display&family=Dancing+Script&family=DynaPuff&family=Eater&family=Elsie&family=Faster+One&family=Freckle+Face&family=Fredoka&family=Google+Sans:wght@400;500;600;700&family=Great+Vibes&family=Handjet&family=Indie+Flower&family=Josefin+Sans:wght@300;400;500;600;700&family=La+Belle+Aurore&family=Lobster+Two&family=Megrim&family=Monoton&family=Montserrat:wght@300;400;500;600;700&family=Nosifer&family=Nothing+You+Could+Do&family=Orbitron&family=Outfit&family=Pacifico&family=Parisienne&family=Patrick+Hand&family=Permanent+Marker&family=Playfair+Display&family=Poiret+One&family=Poppins:wght@300;400;500;600;700&family=Press+Start+2P&family=Raleway&family=Righteous&family=Rum+Raisin&family=Sacramento&family=Satisfy&family=Sedgwick+Ave&family=Shadows+Into+Light&family=Silkscreen&family=Sniglet&family=Space+Grotesk&family=Special+Elite&family=VT323&display=swap";
+        link.rel = "stylesheet";
+        document.head.appendChild(link);
+      }
 
       // Global Web Viewport Fix for Fullscreen & Mobile
       const globalStyle = document.createElement("style");

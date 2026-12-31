@@ -63,7 +63,7 @@ import {
   stripHeartPingPrefix,
   formatHeartPingTime,
 } from "../lib/heartPingQuotes";
-import { renderFormattedContent } from "../lib/formatText";
+import { renderFormattedContent, getSafeFontFamily } from "../lib/formatText";
 import { LottieSticker } from "../components/LottieSticker";
 import { supabase } from "../lib/supabase";
 import { uploadImageToR2, uploadChatImageToR2, uploadAudioToR2, uploadVideoToR2, uploadBlobToR2, getWebCompatibleImageUrl } from "../lib/r2";
@@ -6901,7 +6901,7 @@ export default function ChatScreen() {
                     >
                       <Text style={{ 
                         color: messageFont === item.value ? "#fff" : (isAmoled ? "#ddd" : theme.text), 
-                        fontFamily: item.value === "system" ? undefined : item.value,
+                        fontFamily: item.value === "system" ? undefined : getSafeFontFamily(item.value),
                         fontSize: 13,
                       }}>
                         {item.label}
@@ -7045,9 +7045,9 @@ export default function ChatScreen() {
                       {...(Platform.OS === "web" ? ({ rows: 1 } as any) : {})}
                       style={[
                         styles.textInput, 
-                        (messageFont && messageFont !== "system") 
-                          ? { fontFamily: messageFont } 
-                          : (chatSettings?.font_family && chatSettings.font_family !== "system" ? { fontFamily: chatSettings.font_family } : {}),
+                        (messageFont && messageFont !== "system")
+                          ? { fontFamily: getSafeFontFamily(messageFont) }
+                          : (chatSettings?.font_family && chatSettings.font_family !== "system" ? { fontFamily: getSafeFontFamily(chatSettings.font_family) } : {}),
                         !inputText
                           ? { height: 20, minHeight: 20 }
                           : { height: composerHeight, minHeight: 20, maxHeight: 100 }
