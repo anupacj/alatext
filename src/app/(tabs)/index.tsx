@@ -169,7 +169,7 @@ export default function Home() {
     if (Platform.OS !== "web" || typeof document === "undefined") return;
     try {
       if (!isFullscreenActive()) {
-        tryEnterFullscreen();
+        tryEnterFullscreen(false, true);
       } else {
         exitFullscreen();
       }

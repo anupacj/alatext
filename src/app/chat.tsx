@@ -32,7 +32,13 @@ import { DoodleOverlay } from "../components/DoodleOverlay";
 import ChatInfoModal from "../components/ChatInfoModal";
 import ZoomableImageViewer from "../components/ZoomableImageViewer";
 import LinkPreviewCard from "../components/LinkPreviewCard";
-import { tryEnterFullscreen } from "../lib/fullscreen";
+import {
+  isFullscreenActive,
+  isStrictMobileDevice,
+  canRequestFullscreen,
+  tryRestoreFullscreenOnMobile,
+  wasFullscreenManuallyExited,
+} from "../lib/fullscreen";
 import AudioPlayerBubble from "../components/AudioPlayerBubble";
 import VideoPlayerBubble from "../components/VideoPlayerBubble";
 import VoiceRecorder from "../components/VoiceRecorder";
@@ -1945,26 +1951,106 @@ export default function ChatScreen() {
     };
   }, [fontPickerOpen]);
 
-  // Automatically enter fullscreen when entering a chat (MOBILE ONLY)
+  // Smart fullscreen entry & re-entry after OS file picker/camera (STRICTLY MOBILE ONLY, never PC)
   useEffect(() => {
-    if (Platform.OS !== "web" || typeof document === "undefined" || isDesktop) return;
+    if (
+      Platform.OS !== "web" ||
+      typeof document === "undefined" ||
+      typeof window === "undefined" ||
+      isDesktop ||
+      !isStrictMobileDevice() ||
+      !canRequestFullscreen()
+    ) {
+      return;
+    }
 
-    tryEnterFullscreen();
+    let tapArmed = false;
+    let remainingAttempts = 0;
+    let lastAttemptAt = 0;
 
-    const handleFirstTap = () => {
-      if (!isDesktop) {
-        tryEnterFullscreen();
-      }
-      window.removeEventListener("pointerdown", handleFirstTap, true);
-      window.removeEventListener("touchstart", handleFirstTap, true);
+    const disarmRestoreOnTap = () => {
+      if (!tapArmed) return;
+      tapArmed = false;
+      remainingAttempts = 0;
+      window.removeEventListener("pointerup", handleRestoreTap, true);
+      window.removeEventListener("click", handleRestoreTap, true);
     };
 
-    window.addEventListener("pointerdown", handleFirstTap, true);
-    window.addEventListener("touchstart", handleFirstTap, true);
+    const handleRestoreTap = () => {
+      if (isDesktop || !isStrictMobileDevice() || wasFullscreenManuallyExited()) {
+        disarmRestoreOnTap();
+        return;
+      }
+      if (isFullscreenActive()) {
+        disarmRestoreOnTap();
+        return;
+      }
+      const now = Date.now();
+      if (now - lastAttemptAt < 120) return;
+      lastAttemptAt = now;
+      remainingAttempts -= 1;
+      tryRestoreFullscreenOnMobile();
+      if (remainingAttempts <= 0) {
+        disarmRestoreOnTap();
+      }
+    };
+
+    const armRestoreOnTap = () => {
+      if (isDesktop || !isStrictMobileDevice() || wasFullscreenManuallyExited()) return;
+      if (isFullscreenActive()) return;
+      remainingAttempts = 3;
+      if (tapArmed) return;
+      tapArmed = true;
+      window.addEventListener("pointerup", handleRestoreTap, true);
+      window.addEventListener("click", handleRestoreTap, true);
+    };
+
+    const attemptBestEffortRestore = () => {
+      if (isDesktop || !isStrictMobileDevice() || wasFullscreenManuallyExited()) return;
+      if (!isFullscreenActive()) {
+        tryRestoreFullscreenOnMobile();
+        armRestoreOnTap();
+      }
+    };
+
+    const handleFsChange = () => {
+      if (isFullscreenActive()) {
+        disarmRestoreOnTap();
+      } else {
+        armRestoreOnTap();
+      }
+    };
+
+    const handleWindowReturn = () => {
+      if (document.visibilityState === "hidden") return;
+      attemptBestEffortRestore();
+    };
+
+    const handlePickerCancel = () => {
+      attemptBestEffortRestore();
+    };
+
+    // Initial best-effort entry + tap arm when entering a chat on mobile
+    attemptBestEffortRestore();
+
+    document.addEventListener("fullscreenchange", handleFsChange);
+    document.addEventListener("webkitfullscreenchange", handleFsChange);
+    window.addEventListener("focus", handleWindowReturn);
+    document.addEventListener("visibilitychange", handleWindowReturn);
+
+    const fileEl = fileInputRef.current as HTMLInputElement | null;
+    const camEl = cameraInputRef.current as HTMLInputElement | null;
+    fileEl?.addEventListener?.("cancel", handlePickerCancel);
+    camEl?.addEventListener?.("cancel", handlePickerCancel);
 
     return () => {
-      window.removeEventListener("pointerdown", handleFirstTap, true);
-      window.removeEventListener("touchstart", handleFirstTap, true);
+      disarmRestoreOnTap();
+      document.removeEventListener("fullscreenchange", handleFsChange);
+      document.removeEventListener("webkitfullscreenchange", handleFsChange);
+      window.removeEventListener("focus", handleWindowReturn);
+      document.removeEventListener("visibilitychange", handleWindowReturn);
+      fileEl?.removeEventListener?.("cancel", handlePickerCancel);
+      camEl?.removeEventListener?.("cancel", handlePickerCancel);
     };
   }, [isDesktop]);
 
@@ -4792,8 +4878,12 @@ export default function ChatScreen() {
 
   const handleWebFileChange = useCallback(async (e: any) => {
     const files = Array.from(e.target.files || []).slice(0, 10) as File[];
-    if (files.length === 0) return;
+    if (files.length === 0) {
+      if (!isDesktop) tryRestoreFullscreenOnMobile();
+      return;
+    }
     e.target.value = "";
+    if (!isDesktop) tryRestoreFullscreenOnMobile();
 
     if (files.length === 1 && (files[0].type?.startsWith("image/") || isHeicOrHeif(files[0]))) {
       const file = files[0];
@@ -4823,12 +4913,16 @@ export default function ChatScreen() {
     }
 
     handleUploadFiles(files);
-  }, [handleUploadFiles, inputText]);
+  }, [handleUploadFiles, inputText, isDesktop]);
 
   const handleCameraCaptureChange = useCallback(async (e: any) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file) {
+      if (!isDesktop) tryRestoreFullscreenOnMobile();
+      return;
+    }
     e.target.value = "";
+    if (!isDesktop) tryRestoreFullscreenOnMobile();
     if (isHeicOrHeif(file)) {
       try {
         const converted = await convertHeicToJpegWeb(file);
@@ -4848,10 +4942,11 @@ export default function ChatScreen() {
       previewUrl,
       caption: inputText.trim() || "",
     });
-  }, [inputText]);
+  }, [inputText, isDesktop]);
 
   const handleSendCapturedPhoto = useCallback(async (editedOverride?: { file: Blob; previewUrl: string; mimeType: string; caption: string }) => {
     if (!photoPreview || !id || !user) return;
+    if (!isDesktop) tryRestoreFullscreenOnMobile();
     const { file, uri, base64, mimeType, caption, previewUrl } = editedOverride
       ? { ...photoPreview, ...editedOverride }
       : photoPreview;
@@ -5008,9 +5103,10 @@ export default function ChatScreen() {
       );
       alert("Failed to send photo: " + (e.message || e));
     }
-  }, [photoPreview, id, user, replyingTo, formatMsg, inputText, photoCompressionMode]);
+  }, [photoPreview, id, user, replyingTo, formatMsg, inputText, photoCompressionMode, isDesktop]);
 
   const handleRetakePhoto = useCallback(() => {
+    if (!isDesktop) tryRestoreFullscreenOnMobile();
     if (photoPreview?.previewUrl && photoPreview?.file && typeof URL !== "undefined" && URL.revokeObjectURL) {
       try { URL.revokeObjectURL(photoPreview.previewUrl); } catch (e) {}
     }
@@ -5022,14 +5118,15 @@ export default function ChatScreen() {
         handleMobileCameraCapture();
       }
     }, 120);
-  }, [photoPreview, handleMobileCameraCapture]);
+  }, [photoPreview, handleMobileCameraCapture, isDesktop]);
 
   const handleCancelPhoto = useCallback(() => {
+    if (!isDesktop) tryRestoreFullscreenOnMobile();
     if (photoPreview?.previewUrl && photoPreview?.file && typeof URL !== "undefined" && URL.revokeObjectURL) {
       try { URL.revokeObjectURL(photoPreview.previewUrl); } catch (e) {}
     }
     setPhotoPreview(null);
-  }, [photoPreview]);
+  }, [photoPreview, isDesktop]);
 
   const getLastSeen = useCallback((d?: string) => {
     if (!d) return "Offline";
